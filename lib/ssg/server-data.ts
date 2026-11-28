@@ -18,7 +18,8 @@ import {
 import type { Lineage, Politician, RawLineage, RawPolitician } from '../../types'
 import { mapLineage } from '../lineage'
 import { lineageEdgePaths } from './lineage-routes'
-import { isMissingRelation } from '../retry'
+import { isMissingRelation, setDefaultRetryOptions, SSG_RETRY } from '../retry'
+import { setKeysetPageSize, SSG_KEYSET_PAGE_SIZE } from '../keyset-segments'
 import { withRetry } from './retry'
 import { analysisListedPolicyIds } from './page-data'
 import { isRunningCandidate } from '../candidate-status'
@@ -74,7 +75,10 @@ async function loadPolicyCounts(policies: Policy[]): Promise<PolicyCountsSlice[]
 }
 
 async function loadFullDataset(): Promise<DataSnapshot> {
-  const { fetchAll, loaded, error: loadError, policiesComplete } = useSupabase()
+  // 預渲染讀庫用更耐逾時的設定：單頁 5 次退避重試（57014 也重試）、每頁 500 列（lib/retry.ts SSG_RETRY）
+  setDefaultRetryOptions(SSG_RETRY)
+  setKeysetPageSize(SSG_KEYSET_PAGE_SIZE)
+  const { fetchAll, loaded, error: loadError, errorDetail, policiesComplete } = useSupabase()
   await withRetry(
     '基礎資料（政見／選舉／分類）',
     async () => { await fetchAll(); return loaded.value },
@@ -90,10 +94,14 @@ async function loadFullDataset(): Promise<DataSnapshot> {
   // 每次嘗試先清掉上一次的失敗標記；失敗的載入函式會把自己的 promise 清掉，下一次嘗試會真的重撈。
   await withRetry('按需載入的五塊（政見／regions／選舉區／討論／查證來源）', async () => {
     loadError.value = null
+    errorDetail.value = null
     await Promise.all([ensurePolicies(), ensureRegionStats(), ensureDistricts(), ensureDiscussions(), ensureVerificationSources()])
     if (loadError.value) console.warn(`[ssg] 按需載入有失敗：${loadError.value}`)
     return loadError.value === null && policiesComplete.value
-  }, (ok) => ok)
+  }, (ok) => ok, {
+    // 不完整時要說清楚是哪一塊、最後一次的錯誤碼（2026-11-28 開票夜 CI 只看到「不完整」，不知道是哪一塊逾時）
+    describe: () => `最後一次失敗：${errorDetail.value ?? '無錯誤紀錄'}；政見清單${policiesComplete.value ? '已' : '未'}載完`,
+  })
 
   const base = getDataSnapshot()
   if (base.policies.length === 0 || base.elections.length === 0) {

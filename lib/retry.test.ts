@@ -1,6 +1,6 @@
 /// <reference lib="deno.ns" />
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
-import { isClientError, isMissingFunction, withTimeoutAndRetry } from "./retry.ts";
+import { BROWSER_RETRY, isClientError, isMissingFunction, isTransientDbError, setDefaultRetryOptions, SSG_RETRY, withTimeoutAndRetry } from "./retry.ts";
 
 Deno.test("isClientError：SQLSTATE 與 PGRST 請求錯誤算客戶端錯誤；沒 code、PGRST0xx、AbortError 不算", () => {
   assertEquals(isClientError({ code: "22P02", message: "invalid input syntax for type uuid" }), true);
@@ -63,6 +63,47 @@ Deno.test("單次請求超過 timeout 會被 signal 中止，然後重試", asyn
   }), { delaysMs: [0], timeoutMs: 20 });
   assertEquals(v, "second");
   assertEquals(calls, 2);
+});
+
+// 2026-11-28：開票夜資料庫忙，57014（SQLSTATE）被當客戶端錯誤，建置端單頁一次都沒重試
+Deno.test("SSG_RETRY：退避 1→2→4→8→16 秒、共 6 次嘗試", () => {
+  assertEquals(SSG_RETRY.delaysMs, [1000, 2000, 4000, 8000, 16000]);
+});
+
+Deno.test("預設（瀏覽器）57014 仍不重試；帶 retryable 的建置端設定會重試 57014", async () => {
+  let calls = 0;
+  await assertRejects(() => withTimeoutAndRetry("x", async () => { calls++; throw { code: "57014" }; }, { delaysMs: [0, 0], timeoutMs: 1000 }));
+  assertEquals(calls, 1);
+
+  calls = 0;
+  const v = await withTimeoutAndRetry("x", async () => {
+    calls++;
+    if (calls < 4) throw { code: "57014", message: "canceling statement due to statement timeout" };
+    return "ok";
+  }, { delaysMs: [0, 0, 0, 0, 0], timeoutMs: 1000, retryable: isTransientDbError });
+  assertEquals(v, "ok");
+  assertEquals(calls, 4);
+});
+
+Deno.test("retryable 只放行暫時性錯誤：42501 無權限仍直接丟出", async () => {
+  let calls = 0;
+  await assertRejects(() => withTimeoutAndRetry("x", async () => { calls++; throw { code: "42501" }; }, { delaysMs: [0, 0], timeoutMs: 1000, retryable: isTransientDbError }));
+  assertEquals(calls, 1);
+  assertEquals(isTransientDbError({ code: "57014" }), true);
+  assertEquals(isTransientDbError({ code: "53300" }), true);
+  assertEquals(isTransientDbError({ code: "42501" }), false);
+  assertEquals(isTransientDbError(null), false);
+});
+
+Deno.test("setDefaultRetryOptions：沒帶 options 的呼叫改用新預設", async () => {
+  setDefaultRetryOptions({ delaysMs: [0, 0, 0], timeoutMs: 1000, retryable: isTransientDbError });
+  try {
+    let calls = 0;
+    await withTimeoutAndRetry("x", async () => { if (++calls < 3) throw { code: "57014" }; return 1; });
+    assertEquals(calls, 3);
+  } finally {
+    setDefaultRetryOptions(BROWSER_RETRY);
+  }
 });
 
 // 2026-10-04：選舉頁分層用的 get_politicians_by_level 跟前端是同一個 PR，但 CI 的

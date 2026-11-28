@@ -45,11 +45,27 @@ Deno.test("建置端重試：退避依序拉長，第一次不等", async () => 
   assert(waits[0] >= 5_000, "第一次退避至少 5 秒：DB 忙的時候 3 秒再撞沒有意義");
 });
 
+Deno.test("不完整的錯誤訊息帶第幾次與 describe 的內容（哪一塊、最後的錯誤碼）", async () => {
+  const err = await assertRejects(
+    () => withRetry("五塊", async () => false, (r) => r, { ...noWait, attempts: 2, describe: () => "最後一次失敗：政見載入失敗 57014" }),
+    Error,
+    "回傳的內容不完整",
+  );
+  assert(err.message.includes("2/2"), err.message);
+  assert(err.message.includes("57014"), err.message);
+});
+
+Deno.test("接線：預渲染開頭改用建置端重試設定（5 次退避、500 列一頁）", async () => {
+  const src = (await Deno.readTextFile(new URL("./server-data.ts", import.meta.url))).replace(/\r\n/g, "\n");
+  assert(src.includes("setDefaultRetryOptions(SSG_RETRY)"), "loadFullDataset 要換成 SSG_RETRY");
+  assert(src.includes("setKeysetPageSize(SSG_KEYSET_PAGE_SIZE)"), "loadFullDataset 要縮每頁列數");
+});
+
 Deno.test("接線：預渲染載入政見等五塊時，看全域 error 與 policiesComplete 決定要不要重試（ensure* 失敗不丟錯）", async () => {
   const src = (await Deno.readTextFile(new URL("./server-data.ts", import.meta.url))).replace(/\r\n/g, "\n");
   const start = src.indexOf("'按需載入的五塊");
   assert(start > 0, "找不到五塊載入");
-  const block = src.slice(start, src.indexOf("}, (ok) => ok)", start));
+  const block = src.slice(start, src.indexOf("}, (ok) => ok, {", start));
   assert(block.includes("loadError.value = null"), "每次嘗試前要清掉上一次的失敗標記");
   assert(block.includes("loadError.value === null && policiesComplete.value"), "成功判斷不能再是無條件 true");
   assert(!block.includes("return true"), "不得無條件回 true（2026-11-19 重試完全沒作用的原因）");

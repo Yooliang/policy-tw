@@ -66,6 +66,8 @@ pnpm deploy:functions next tasks report   # 版本順序不對會直接擋下
 
 **CI 的 `db push` 避開 seed 窗口並在鎖超時時重試（2026-11-27，`scripts/ci-db-push.sh`，測試 `bash scripts/ci-db-push.spec.sh`）**：pg_cron 的 `seed-auto-task-queue-10min` 每逢 UTC :x0 分跑 60～120 秒、對多張表持有 AccessShare 鎖，migration 的 DROP／CREATE TRIGGER 等不到 AccessExclusive 會被 lock_timeout 砍掉（11-27 13:40 部署第 53 句 `55P03`，整支 migration 回滾）。腳本在 UTC 分鐘數 % 10 為 0～2 時先等到第 3 分鐘；`db push` 失敗且輸出含 `55P03` 或 `lock timeout` 時最多重試 3 次（每次再避窗、至少等 20 秒），其他錯誤不重試。要改 seed 的排程分鐘或單輪時長，要連這支腳本的窗口一起看。
 
+**後端部署不依賴前端建置、預渲染讀庫更耐逾時（2026-11-28，開票夜，守門 `ci-path-filter.test.ts`、`lib/retry.test.ts`、`lib/ssg/retry.test.ts`，不升協議版號，每日呼叫量變化：0）**：資料庫 CPU 被流量吃滿時，main 的 `typecheck` job 在預渲染讀 Supabase 連三次 `57014`，建置失敗讓部署 job 全不跑，連只有 migration 的 P1 止血 PR 也上不去（最後手動 `db push`）。①`deploy-functions`（db push＋函式）的 `needs` 拿掉 `typecheck`，只等 `changes`、`edge-tests`、`frontend-tests`；它本來就不拿建置產物，只有「等協議文件上線」那步會看線上 Hosting 的 skill.md——**改了 skill.md 而建置失敗時那步等滿 25 分鐘後失敗、不部署函式**（端點領先文件不安全，維持）。Hosting（`deploy`）與 Worker（`ssr-deploy`）照舊要建置成功。`concurrency` 不動。②預渲染讀庫：`lib/retry.ts` 的 `SSG_RETRY`（單頁 5 次重試、退避 1→2→4→8→16 秒、單次 20 秒）由 `loadFullDataset` 開頭 `setDefaultRetryOptions` 套用，並讓 `57014`／`53300` 照樣重試（`isClientError` 把所有 SQLSTATE 當「再試也一樣」，57014 單頁以前一次都沒重試；瀏覽器端行為不變）；keyset 每頁 500 列（`SSG_KEYSET_PAGE_SIZE`，瀏覽器端仍 1000）；「五塊不完整」的錯誤訊息帶第幾次與最後一次失敗的錯誤碼（`errorDetail`）。**沒有**改用 service_role 預渲染（會繞過 RLS 語意並把金鑰帶進建置環境）。
+
 **手動跑 `db push`／`functions deploy` 時，不要接 `| tail`／`| grep` 來判斷成功**——管線的結束碼是最後一個指令的，失敗會被吃掉、印出來像成功。先把輸出寫檔、看結束碼（`$?`，或 `set -o pipefail`），再打端點或查 `supabase_migrations.schema_migrations` 驗一個可觀察值才說上線。2026-09-21 晚因此把一支沒套上的 migration 對外說成已上線；這條教訓當時只記在一條 session 的暫存筆記裡，兩任之後的接班者又用了同一個寫法。CI 的步驟失敗會紅，不受影響。
 
 ## 主線工作守則（2026-10，接手先讀）
