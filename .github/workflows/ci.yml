@@ -252,6 +252,7 @@ jobs:
           if [ -z "$vid" ]; then echo "抓不到 Worker Version ID"; exit 1; fi
           npx wrangler versions deploy "$vid@100%" --yes -c cloudflare/api-wrangler.toml
 
+  # （2026-11-28 起不再等建置／Hosting，只有改了 skill.md 才等 Hosting 上線，見 job 內說明）
   # Hosting 綠了才部署 Supabase（migrations 先、Edge Functions 後）——順序理由見
   # scripts/deploy-functions.mjs 檔頭：函式先上線、公開的 skill.md 還沒更新的話，
   # 照協議讀 skill.md 版號校對的代理會卡在「重讀→還是不一樣→再重讀」的無限迴圈。
@@ -294,11 +295,17 @@ jobs:
   deploy-functions:
     name: 部署 Supabase（migrations ＋ Edge Functions）
     # 只有後端類 push 才跑（前端類 push 不動 migration 與函式；上次沒部署成功的後端改動由 changes 的 tag 基準算進後端類）。
-    needs: [changes, typecheck, edge-tests, frontend-tests]
+    # 不依賴 typecheck（2026-11-28）：開票夜資料庫 CPU 被流量吃滿，預渲染建置讀 Supabase 連三次 statement timeout 失敗，
+    # 連只有 migration 的 P1 止血 PR 都部署不出去，最後只能手動 db push。資料庫忙的時候最需要能部署的就是後端，
+    # 所以前端建置失敗不擋 migration 與函式；Hosting 與 Worker 照舊要建置成功才部署。
+    # 這個 job 沒用到建置產物（dist），只有「等協議文件上線」那一步會看線上 Hosting 的 skill.md：
+    # 改了 skill.md 而建置失敗、Hosting 沒上時，那一步等滿 25 分鐘後失敗、不部署函式（端點領先文件不安全）。
+    # migration-order 只在 PR 跑（push 時是 skipped），PR 階段已擋過，所以不放進 needs。
+    needs: [changes, edge-tests, frontend-tests]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       needs.changes.result == 'success' && needs.changes.outputs.backend == 'true' &&
-      needs.typecheck.result == 'success' && needs.edge-tests.result == 'success' &&
+      needs.edge-tests.result == 'success' &&
       needs.frontend-tests.result == 'success'
     runs-on: ubuntu-latest
     environment: production

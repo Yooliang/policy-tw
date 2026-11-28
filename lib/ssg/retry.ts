@@ -20,6 +20,8 @@ export interface SsgRetryOptions {
   delaysMs?: number[]
   sleep?: (ms: number) => Promise<void>
   warn?: (msg: string) => void
+  /** ok 回 false 時，補進錯誤訊息的「最後一次是什麼狀況」（例：最後一次的錯誤碼）；不給就只有次數 */
+  describe?: () => string
 }
 
 const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -53,7 +55,8 @@ export async function withRetry<T>(
     try {
       const v = await run()
       if (ok(v)) return v
-      last = new Error(`${label} 回傳的內容不完整`)
+      const detail = opts.describe?.()
+      last = new Error(`${label} 回傳的內容不完整（第 ${attempt + 1}/${attempts} 次${detail ? `；${detail}` : ''}）`)
     } catch (err) {
       last = err
     }

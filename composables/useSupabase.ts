@@ -14,7 +14,7 @@ import { mapLineage, mapLineageSummary, mapLineageListRow, lineageToListItem } f
 import { ElectionType } from '../types'
 import { isClientError, isMissingFunction, isMissingRelation, withTimeoutAndRetry } from '../lib/retry'
 import { fetchAllPages, type PageResponse } from '../lib/fetch-all-pages'
-import { fetchKeysetAll, KEYSET_PAGE_SIZE } from '../lib/keyset-segments'
+import { fetchKeysetAll, getKeysetPageSize } from '../lib/keyset-segments'
 import { idbGet, idbPut } from '../lib/idb-cache'
 import { positionsToLoad } from '../lib/election-levels'
 import { electionPageLoadArgs } from '../lib/election-prefetch'
@@ -74,9 +74,14 @@ const loaded = ref(false)
 const error = ref<string | null>(null)
 const failedLoaders = new Set<() => Promise<void>>()
 
+/** 最近一次失敗的錯誤碼與訊息（只給建置端的錯誤訊息用，畫面不顯示） */
+const errorDetail = ref<string | null>(null)
+
 function recordFailure(label: string, err: unknown, loader: () => Promise<void>): void {
   console.error(`[${label}] 載入失敗：`, err)
   error.value = `${label}載入失敗`
+  const e = err as { code?: unknown; message?: unknown } | null
+  errorDetail.value = `${label}：${typeof e?.code === 'string' && e.code ? e.code + ' ' : ''}${typeof e?.message === 'string' ? e.message : String(err)}`
   failedLoaders.add(loader)
 }
 
@@ -207,6 +212,7 @@ export async function fetchAllRows<T = Record<string, unknown>>(tableName: strin
   // opts.eq：再加等值條件（例如按縣市載入政見的 region、listed）；opts.parallel：id 切 N 段並行（lib/keyset-segments.ts），預設循序。
   const keyset = orderBy === 'id' && (selectStr === '*' || selectStr.split(',').map((s) => s.trim()).includes('id'))
   if (keyset) {
+    const pageSize = getKeysetPageSize()
     return fetchKeysetAll<T & { id: unknown }>(async ({ after, gte, lt }) => {
       const { data } = await withTimeoutAndRetry(`${tableName} id>${after ?? gte ?? '-'}`, (signal) => {
         let q = opts.notRemoved ? supabase.from(tableName).select(selectStr).is('removed_at', null) : supabase.from(tableName).select(selectStr)
@@ -214,10 +220,10 @@ export async function fetchAllRows<T = Record<string, unknown>>(tableName: strin
         if (after !== null) q = q.gt('id', after)
         else if (gte !== null) q = q.gte('id', gte)
         if (lt !== null) q = q.lt('id', lt)
-        return q.order('id').limit(KEYSET_PAGE_SIZE).abortSignal(signal).throwOnError()
+        return q.order('id').limit(pageSize).abortSignal(signal).throwOnError()
       })
       return (data ?? []) as unknown as (T & { id: unknown })[]
-    }, opts.parallel)
+    }, opts.parallel, pageSize)
   }
 
   while (!finished) {
@@ -1537,6 +1543,7 @@ export function useSupabase() {
     loading,
     loaded,
     error,
+    errorDetail,
     retry,
     loadedElections,
     politicianListIncomplete,

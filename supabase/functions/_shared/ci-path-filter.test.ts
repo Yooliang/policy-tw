@@ -145,7 +145,8 @@ Deno.test("ci.yml：部署條件——測試失敗擋部署；後端類一定要
   for (const name of ["deploy", "deploy-functions"]) {
     const b = jobBlock(name);
     assertStringIncludes(b, "always()", `${name} 要 always() 才不被略過的 edge-tests 連坐`);
-    assertStringIncludes(b, "needs.typecheck.result == 'success'", name);
+    // deploy-functions 不依賴建置（2026-11-28），見下一個測試；Hosting（deploy）仍要建置成功
+    if (name === "deploy") assertStringIncludes(b, "needs.typecheck.result == 'success'", name);
     assertStringIncludes(b, "needs.frontend-tests.result == 'success'", name);
     assertStringIncludes(b, "needs.changes.result == 'success'", name);
     assert(!/result == 'skipped'/.test(b), `${name}：略過不能當通過（edge-tests 被略過只允許在前端類）`);
@@ -154,6 +155,18 @@ Deno.test("ci.yml：部署條件——測試失敗擋部署；後端類一定要
   const fn = jobBlock("deploy-functions");
   assertStringIncludes(fn, "needs.changes.outputs.backend == 'true'");
   assertStringIncludes(fn, "needs.edge-tests.result == 'success'");
+});
+
+Deno.test("ci.yml：後端部署（db push＋函式）不依賴前端建置——建置被資料庫負載打掛時止血 migration 仍要能上（2026-11-28）", () => {
+  const fn = jobBlock("deploy-functions");
+  const head = fn.split("\n    runs-on:")[0];
+  assert(!/needs\.typecheck/.test(fn), "deploy-functions 不能看 typecheck 的結果");
+  assert(!/needs: \[[^\]]*typecheck/.test(head), "deploy-functions 的 needs 不能列 typecheck");
+  assert(!fn.includes("download-artifact"), "deploy-functions 不拿建置產物");
+  assert(/needs: \[[^\]]*edge-tests/.test(head), "仍要等後端測試");
+  // Hosting 與 Worker 照舊綁建置
+  assertStringIncludes(jobBlock("deploy"), "needs.typecheck.result == 'success'");
+  assertStringIncludes(jobBlock("ssr-deploy"), "needs: [deploy]");
 });
 
 Deno.test("ci.yml：部署順序沒動——migration 先、函式後；Worker 排在 Hosting 之後", async () => {

@@ -13,6 +13,18 @@
 
 /** PostgREST 一頁最多拿得到幾列 */
 export const KEYSET_PAGE_SIZE = 1000
+/** 建置端每頁列數：負載高時 1000 列一句可能超過匿名角色 3 秒的 statement_timeout，頁小一點單句就快（2026-11-28） */
+export const SSG_KEYSET_PAGE_SIZE = 500
+
+let currentPageSize = KEYSET_PAGE_SIZE
+/** 目前 fetchAllRows 用的每頁列數；瀏覽器端永遠是 KEYSET_PAGE_SIZE */
+export function getKeysetPageSize(): number {
+  return currentPageSize
+}
+/** 只給建置端進入點呼叫（lib/ssg/server-data.ts）；不能超過 PostgREST 的 1000 列上限 */
+export function setKeysetPageSize(n: number): void {
+  currentPageSize = Math.max(1, Math.min(KEYSET_PAGE_SIZE, Math.floor(n)))
+}
 
 /** 一段 id 範圍：gte／lt 為 null 代表那一側不設界 */
 export interface IdSegment {
