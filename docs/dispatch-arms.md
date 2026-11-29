@@ -119,7 +119,7 @@ priority_days = 屆基準 ＋ 層級 ＋ 種類 ＋ 流量提層（＋ 需求疊
 | `policy_missing` | 候選人沒有政見；中位優先秒數 0（見第 4 節） |
 | `policy_elements_missing` | 政見缺要素欄位 |
 | `term_policy_missing` | 任內政見缺口 |
-| `duplicate_policy` / `duplicate_politician` | 重複政見／重複人物（同名合併；`target.cand_no_gap` 的同名合併任務會被號次插隊） |
+| `duplicate_policy` / `duplicate_politician` | 重複政見／重複人物（同名合併；`target.cand_no_gap` 的同名合併任務會被號次插隊）。`duplicate_policy` 臂 `policy_dup`（2026-11-30 起）只在同人同屆同分類有標題正規化後 trigram ≥ 0.8 的一組才開題 |
 | `lineage_candidate` / `lineage_link_candidate` / `lineage_roles_missing` | 政見脈絡的候選、連結、角色缺口 |
 | `candidacy_source_missing` | 參選紀錄缺來源；`target.kind` 為 `cand_no`（補號次）或 `cand_no_recheck`（複查），其餘為一般來源缺口 |
 | `roster_check` | 名冊對帳（中選會登記彙總 vs 我們的參選紀錄，多／缺／重複） |
