@@ -1,5 +1,5 @@
 /**
- * duplicate_policy 臂收緊（20261130010000）：同人同屆同分類、標題正規化後 trigram >= 0.8 才開題。
+ * duplicate_policy 臂收緊（20261130016000）：同人同屆同分類、標題正規化後 trigram >= 0.8 才開題。
  *
  * 起因：11-29 一天 4,269 件 duplicate_policy 回 no_change、91% 第一次查就「不重複」。
  * 舊條件只看「這個人有 2 筆以上政見、清單指紋沒查過」，條數夠多就開題。
@@ -15,7 +15,7 @@ import { pg_trgm } from "npm:@electric-sql/pglite@0.2.17/contrib/pg_trgm";
 import { fnText, mutate, readMig } from "./arms-pglite.ts";
 
 const OLD_MIG = "20260921000004_duplicate_policy.sql";
-const NEW_MIG = "20261130010000_policy_dup_title_similarity.sql";
+const NEW_MIG = "20261130016000_policy_dup_title_similarity.sql";
 
 const SCHEMA = `
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
