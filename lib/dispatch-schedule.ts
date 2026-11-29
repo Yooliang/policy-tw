@@ -187,7 +187,7 @@ const GROUP: Record<string, ArmGroup> = {
   manual_visitor: 'passive',
   policy_dup: 'cleanup', 'raw:policy_election_missing': 'cleanup', mismatch: 'cleanup', 'raw:policy_validity': 'cleanup',
   owner_mismatch: 'cleanup', dup: 'cleanup', placeholder_politicians: 'cleanup', manual_open: 'cleanup',
-  'raw:profile_gap': 'backlog', regional_stats_missing: 'backlog', issue_too_broad: 'backlog', lineage_status: 'backlog', lineage_stances: 'backlog', lineage_events: 'backlog', legacy: 'backlog', township_gap: 'backlog',
+  'raw:profile_gap': 'backlog', regional_stats_missing: 'backlog', issue_too_broad: 'backlog', legacy: 'backlog', township_gap: 'backlog',
   region_gap: 'backlog', career_sources: 'backlog', party_info: 'backlog',
   'raw:candidacy_source_missing': 'election', roster_cec_gap: 'election', 'raw:policy_missing': 'election',
   'raw:roster_check': 'election', policy_elements: 'election', party_roster: 'election', district_seats: 'election',
@@ -195,6 +195,8 @@ const GROUP: Record<string, ArmGroup> = {
   'raw:candidate_status_stale': 'election', withdrawn_filing: 'election', party_gap: 'election',
   election_results: 'election', elected_missing: 'election', term_policies: 'election', lineage_candidates: 'election',
   'raw:progress_stale': 'election', deadline_due: 'election', lineage_links: 'election', lineage_roles: 'election',
+  // 脈絡的另三支（現況、立場、事件）跟既有的脈絡臂同一段，與主控台 armGroups.ts 一致
+  lineage_status: 'election', lineage_stances: 'election', lineage_events: 'election',
   handover_missing: 'election',
   'traffic:progress_stale': 'election', 'traffic:deadline_due': 'election', 'traffic:term_policies': 'election',
 }

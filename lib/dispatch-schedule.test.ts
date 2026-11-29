@@ -32,6 +32,9 @@ Deno.test("名稱與歸類：查得到中文名、查不到原樣、未登記的
   assertEquals(armGroup("legacy"), "backlog");
   assertEquals(armGroup("ballot_numbers"), "election");
   assertEquals(armGroup("no_such_arm"), "unclassified");
+  // 四支曾經在主控台掉進「未歸類」的臂：公開頁與主控台同一份歸屬
+  assertEquals(armGroup("issue_too_broad"), "backlog");
+  for (const a of ["lineage_events", "lineage_stances", "lineage_status", "lineage_candidates"]) assertEquals(armGroup(a), "election", a);
   assertEquals(DAILY_GROUPS.map((g) => g.key), ["cleanup", "backlog", "unclassified"]);
   assertEquals(milestoneLabel("polling"), "投票日");
 });
