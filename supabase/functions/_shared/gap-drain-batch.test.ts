@@ -57,7 +57,7 @@ Deno.test("A2 只重新定義 dispatch_gap_drain 與 seed_auto_task_queue，前�
   // 之後沒有人再改 drain
   const drains: string[] = [];
   for (const n of await migrationNames()) if ((await readMig(n)).includes("CREATE OR REPLACE FUNCTION dispatch_gap_drain(")) drains.push(n);
-  assertEquals(drains, [P0_NAME, MIG_NAME]);
+  assertEquals(drains, [P0_NAME, MIG_NAME, "20261129030000_drain_apply_live.sql"]);  // 20261129030000 在標記區塊內加了 live 臂套用，拿掉後與本檔逐字相同（drain-apply-live.test.ts A4）
 });
 
 Deno.test("A3 兩個函式層級 SET 還在，函式定義帶 REVOKE", () => {

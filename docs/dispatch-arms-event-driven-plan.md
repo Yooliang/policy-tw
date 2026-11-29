@@ -448,6 +448,12 @@ seed 是「總表這一輪沒回這個缺口＝缺口消失」：
   所以 drain 套用要嘛重做一份「按鍵版的總表後半段」，要嘛 seed 仍每輪組全量總表來補——後者等於 3-D 沒有減少 seed 的事，只多了第二個寫 `task_dispatches` 的人（本節原本就寫「不拿掉 `arms_all`，3-D 只增加複雜度、不減尖峰」）。
 - **這支做什麼**（`20261128040000_arms_tail_function.sql`，純重構、不接任何呼叫者、不動 seed）：總表本體整句搬進 `contribution_auto_tasks_arms_tail(p_arms TEXT[], p_keys TEXT[])`，兩者 NULL＝全量；總表只剩 `SELECT * FROM … tail(NULL, NULL)`，輸出與前一版逐列相同。給了臂集合，沒被選到的臂分支被一次性條件剪掉（`roster_villages`、`roster_cec_gap`、`raw:roster_check` 不剪，名單族彙總要拿它們比對）；給了鍵集合，只回 `dispatch_gap_scope_key(來源臂, task_id)` 在集合內的列。守門：PGlite 對前一版總表雙向差集 0（名單收斂開／關、live 臂讀常駐表）、子集＝全量用同條件過濾、還原驗證。
 - **下一步**：drain 套用併入 3-F，先接上這支函式（只對一批臂與鍵取輸出再套用），再加「窗口狀態變化套用」「名單族彙總重算」，seed 對 live 臂才能不再組全量。
+- **2026-11-29 ①已做：drain 直接套用 live 臂到 `task_dispatches`，seed 未改**（`20261129030000_drain_apply_live.sql`，守門 `drain-apply-live.test.ts`，不升協議版號，每日呼叫量變化：0）。新函式 `dispatch_gap_apply_live(p_arms, p_keys)` 對這批臂與鍵呼叫一次 `contribution_auto_tasks_arms_tail`（`gap.arms_all` 開著，拿到含窗口關著的完整輸出），再以與 seed 相同的語意收回、更新、新增，只限這批鍵：
+  - **收回**只看 tail 輸出，不看 `dispatch_gaps`：候選列＝`dispatch_gaps` 裡這批臂與鍵的 `gap_key`（開著的，或近 1 天內剛關閉的）且還在 `task_dispatches`；在輸出裡但窗口關著記 `window`，完全不在輸出記 `filled`（`via` 記 `drain_apply`）。
+  - **更新與新增**的欄位集合、換號沿用排隊位置、2 秒間隔位置與 seed 一字相同（守門把 SQL 換暫存表名後逐字比對）；優先秒數三段（流量唯讀版、需求疊加、靜態部分）重現 seed 的運算式，**不碰 `task_priority_cache`、不動流量提層的狀態表**。
+  - **一批 drain 只呼叫一次 tail**（tail 的臂與鍵篩選在最後一步才套，每次呼叫都要吃完整 CTE 鏈）：臂集合＝本批 mode 是 live 的臂聯集，鍵集合＝鍵聯集，批次裡有 `'*'` 就整臂（鍵集合 NULL）；名單族（`raw:roster_check`、`roster_cec_gap`、`roster_villages` 與兩支輔助臂）互相牽動，補齊成一組。shadow、off 的臂不套用。
+  - 取 advisory lock `dispatch_gap_writer`（與 drain 同一把，同連線重入成功，不會自我死鎖）；所有 UPDATE／DELETE 都是 `FOR UPDATE OF d2 SKIP LOCKED`；套用失敗只丟 WARNING、計時記 `gap_apply:_all` 的 `ok=false`，不影響已處理的事件。
+  - **這支單獨不減尖峰**：seed 仍整輪組裝全部缺口（`arms_all` 還在），每批 drain 還多一次 tail 呼叫；它是 3-F 的前置。seed 仍每輪全量覆蓋 `task_dispatches` 當 oracle，**套用寫入的欄位與 seed 一致，所以 seed 下一輪對同一列不會再改**（`refreshed_at` 不會每輪跳，守門 B 段逐情境驗）。回滾＝`dispatch_gap_drain` 換回 `20261127120000` 的定義。
 
 **（原 3-D，歷史）drain 直接套用 live 臂到 task_dispatches（原「close／insert／update 只處理有變動的鍵」）。**
 - 現在：seed 先組出全部缺口，再對 `task_dispatches` 做收回、更新、新增三次全表對帳。live 臂的開關本來就是 drain 處理的事件。改成：`dispatch_gap_drain()` 在同步完 `dispatch_gaps` 之後，對**這一批處理到的鍵**做同樣的收回、更新、新增（同一份 SQL 只加鍵條件，窗口、測試名過濾、優先秒數靜態部分、換號沿用位置都在套用函式內做），收回原因照現況（`filled`／`window`）。seed 裡的 `_gaps` 只剩 off／shadow 臂。
@@ -461,6 +467,7 @@ seed 是「總表這一輪沒回這個缺口＝缺口消失」：
 - 風險：中到高（漏事件）；沿用「對帳＋每小時修正」兜底。
 
 **3-F：seed 瘦身成時間型掃描，拆成兩支排程。**
+- **（2026-11-29）①的套用函式已就緒（見 3-D 改版段）**，3-F 在它之上做：窗口狀態變化套用、名單族彙總重算，並讓 seed 對 live 臂不再組全量。
 - drain（每 5 分鐘，事件驅動）負責缺口開關與套用；seed（每 10 分鐘）只做：off／shadow 臂差異套用、窗口狀態變化套用（84 組）、冷卻到期、熱頁差異、固定時段插隊、驗證票補列。`arms_all` 整輪組裝拿掉。
 - 風險：高，最後做。回滾＝seed 換回上一版（整輪全量），一支 migration。
 - 預估：整輪 <5 秒，尖峰消失。
@@ -474,6 +481,9 @@ seed 是「總表這一輪沒回這個缺口＝缺口消失」：
 | 優先秒數的失效 | 3-A 快取在失效漏接時最久 24 小時才自癒 | 觸發器覆蓋已知來源（參選紀錄、選舉）；每輪 1/144 輪替；PR 說明寫明 |
 | 簽章漏算輸入 | 3-A 的 `sig` 若漏算某個輸入，快取會錯到輪替才自癒。現在 `sig` 含整份 `target` 的文字（改 target 任何一欄，包含內嵌的 `election_type`，簽章必變）、型別、插隊旗標、全域版本與程式版本字串；沒有納入的輸入只有「參選紀錄、選舉表」（走觸發器）與「交件職位」（adjudicate 不快取） | 守門 B11：改 target 內任一欄位（含巢狀）簽章必變且輸出與舊版相同；新增輸入時要同步改簽章與守門 |
 | 窗口狀態 | 全量版每輪在讀取時問窗口；增量版比對上一輪狀態，**手動直接改 `activity_rules` 之後到下一輪才生效**（現況也是下一輪 seed） | 與現況同為 10 分鐘內；規則表異動另入列 `dispatch_window_state` 失效 |
+| 套用函式的臂與鍵聯集（2026-11-29 ①） | 一批 drain 只呼叫一次 tail，臂集合與鍵集合都是聯集（超集），多出來的列照 tail 輸出套用，結果仍正確；跨臂依賴（例：`raw:progress_stale` 讀 `deadline_due`）若另一臂沒進這批，要等 seed 補 | seed 當 oracle；3-F 前不縮 |
+| 流量提層狀態列（2026-11-29 ①） | 熱頁的 `page_traffic_boosts` 狀態列只由 seed 建立。新缺口所在熱頁還沒有狀態列時，套用的新列 `opened_by` 沒有流量標記、`priority_seconds` 不含流量秒數 | seed 下一輪修正秒數（`opened_by` 是出生紀錄，seed 對既有列也不改）；守門 B10b 登記 |
+| 換號沿用的插隊秒數（2026-11-29 ①） | 沿用了 `boost_seconds`＞0 的新列，seed 第二輪起屆基準改用最新一屆，`priority_seconds` 再跳一次 | 這是 seed 單獨跑也有的行為，套用與 seed 第一輪算法相同；守門 B6 只比兩邊再跑一輪 seed 後逐列相同 |
 | 並行寫入 | 套用函式與 seed 與 `/next` 領單同時動 `task_dispatches` | advisory lock 與 `FOR UPDATE SKIP LOCKED`（#1075 已有），被鎖列下一輪補 |
 | 名單族時間型冷卻、縣市層級連動 | 前面第 2 期已寫的事件盲區 | 維持每小時比對與每日對帳，不新增 |
 
