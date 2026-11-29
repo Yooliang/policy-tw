@@ -76,6 +76,10 @@ export interface PoliticianElectionData {
   candidacyStatus?: CandidacyStatus;
   /** 退選之前有沒有登記過：true 登記後退選／false 表態不參選／空的＝判斷不了（顯示「不參選」）。只在退選時有值（#345 後續） */
   withdrawnAfterFiling?: boolean;
+  /** 這個人這一屆的承諾數（視圖 politicians_with_elections 帶出，每 5 分鐘由資料庫刷新）；舊視圖沒有這個鍵＝不知道，不要當 0 */
+  pledgeCount?: number;
+  /** 這個人這一屆的政見數（同上） */
+  policyCount?: number;
 }
 
 /** 參選狀態合一欄的六值（#345，跟日本站同一套；不收傳聞） */
@@ -643,6 +647,8 @@ export interface RawPoliticianElectionData {
   sourceNote?: string;
   candidacyStatus?: CandidacyStatus | null;
   withdrawnAfterFiling?: boolean | null;
+  pledgeCount?: number | null;
+  policyCount?: number | null;
 }
 
 export interface RawPolitician {

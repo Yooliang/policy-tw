@@ -1,7 +1,7 @@
 import { displayCurrentPosition, participationLabel } from '../lib/participation-label'
 import { isRegionLoaded } from '../lib/policy-region'
 import { electionArea } from '../lib/election-area'
-import { ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { supabasePublic as supabase } from '../lib/supabase'
 import type {
   Election, Politician, Policy, Discussion, TrackingLog, PoliticianElectionData,
@@ -31,7 +31,7 @@ import type { PartyPageData, PartySummary } from '../lib/party-pages'
 import type { PartyRegistry } from '../lib/parties'
 import type { Matrix as PolicyMatrix } from '../lib/md/dataset'
 import type { PolicySummary } from '../lib/policy-summary'
-import { slicesToState, isPolicyCountsComplete, mapFromRawRows, fallbackMapFromPolicies, type PolicyCountsByElection, type PolicyCountsSlice, type RawPolicyCountRow } from '../lib/policy-counts'
+import { countsStateFromPoliticians, rawPageHasCounts } from '../lib/policy-counts'
 import { mapRegionalStat, type RawRegionalStat, type RegionalStat } from '../lib/regional-stats'
 import { stageRowsFromCategory, type RegionalDataSet } from '../lib/regional-overview'
 
@@ -280,6 +280,9 @@ export function mapPolitician(row: RawPolitician): Politician {
     candidacyStatus: e.candidacyStatus || undefined,
     // false 是有意義的值（表態不參選），不能用 || 吃掉
     withdrawnAfterFiling: typeof e.withdrawnAfterFiling === 'boolean' ? e.withdrawnAfterFiling : undefined,
+    // 0 是有意義的值；舊視圖沒有這兩個鍵就不帶（＝不知道），預渲染快照也不多兩個 undefined
+    ...(typeof e.pledgeCount === 'number' ? { pledgeCount: e.pledgeCount } : {}),
+    ...(typeof e.policyCount === 'number' ? { policyCount: e.policyCount } : {}),
   }));
 
   // Get candidacyStatus from the first election (for display purposes)
@@ -658,57 +661,14 @@ export function ensureDiscussions(): Promise<void> {
 let policiesPromise: Promise<void> | null = null
 
 /**
- * 每人每屆的承諾數／政見數對照（lib/policy-counts.ts）。選舉頁卡片與 SEO 描述讀這個，不再為了數字載整份政見清單。
- * 預渲染的選舉頁會把這一屆的對照嵌進快照；沒有（舊 state、直接進頁）時由 ensurePolicyCounts 向視圖撈一屆。
+ * 每人每屆的承諾數／政見數對照（lib/policy-counts.ts）：由已載入的人物現算。
+ * 數字就存在人物那一屆的參選列上（視圖 politicians_with_elections 的 elections[].pledgeCount／policyCount，
+ * 每 5 分鐘由資料庫刷新），人物一到數字就在，沒有第二趟請求（2026-11-29，migration 20261129040000）。
+ * 選舉頁排序的「政見數」與 SEO 描述讀這個；卡片直接讀自己的參選列。
  */
-const policyCountsByElection = ref<PolicyCountsByElection>({})
-const policyCountsInflight = new Map<number, Promise<void>>()
-/** 這一屆的承諾數對照補撈失敗（含退路也失敗）：卡片要顯示「暫時讀不到」而不是無限「載入中」，頁面給重試 */
-const policyCountsFailed = ref<Record<number, boolean>>({})
-function setPolicyCountsFailed(electionId: number, failed: boolean): void {
-  if ((policyCountsFailed.value[electionId] ?? false) === failed) return
-  policyCountsFailed.value = { ...policyCountsFailed.value, [electionId]: failed }
-}
+const policyCountsByElection = computed(() => countsStateFromPoliticians(politicians.value))
 /** 整份政見清單載入失敗：承諾／PK 頁籤據此顯示錯誤與重試，不能掉進「尚無承諾」 */
 const policiesLoadFailed = ref(false)
-
-/** 視圖 politician_election_policy_counts 的列（electionId 沒給＝全部屆別，建置端用）；一頁頁撈到底 */
-export async function fetchPolicyCountRows(electionId?: number): Promise<RawPolicyCountRow[]> {
-  const { rows, truncated } = await fetchAllPages<RawPolicyCountRow>('politician_election_policy_counts', (from, to) =>
-    withTimeoutAndRetry(`policy counts ${electionId ?? 'all'} ${from}-${to}`, (signal) => {
-      const q = supabase.from('politician_election_policy_counts').select('politician_id,election_id,pledge_count,policy_count')
-      return (electionId === undefined ? q : q.eq('election_id', electionId))
-        .order('election_id').order('politician_id').range(from, to).abortSignal(signal).throwOnError()
-    }) as PromiseLike<PageResponse<RawPolicyCountRow>>)
-  // 撈不完就整份當失敗：缺的人會被當成 0 項，那是無聲的錯數字
-  if (truncated) throw new Error('承諾數撈到分頁上限仍未撈完')
-  return [...rows]
-}
-
-/** 這一屆的承諾數對照：已齊就不撈；同一屆同時只飛一個請求。失敗記進全域錯誤，可重試。 */
-export function ensurePolicyCounts(electionId: number): Promise<void> {
-  if (!Number.isFinite(electionId) || isPolicyCountsComplete(policyCountsByElection.value, electionId)) return Promise.resolve()
-  const flying = policyCountsInflight.get(electionId)
-  if (flying) return flying
-  setPolicyCountsFailed(electionId, false)
-  const run = (async () => {
-    let map: ReturnType<typeof mapFromRawRows>
-    try {
-      map = mapFromRawRows(await fetchPolicyCountRows(electionId))
-    } catch (err) {
-      if (!isMissingRelation(err)) throw err
-      // 視圖還沒建（CI 部署時 Hosting 已上新前端、db push 還沒跑完的空窗）：退回舊路徑，載整份政見自己算同一份對照
-      console.warn('[承諾數] 對照視圖不存在，退回整份政見自算', err)
-      await ensurePolicies()
-      if (!policiesComplete.value) throw new Error('政見清單載入失敗，無法自算承諾數')
-      map = fallbackMapFromPolicies(policies.value, electionId)
-    }
-    policyCountsByElection.value = { ...policyCountsByElection.value, [electionId]: { complete: true, map } }
-  })().catch((err) => { setPolicyCountsFailed(electionId, true); recordFailure('承諾數', err, () => ensurePolicyCounts(electionId)) })
-    .finally(() => { policyCountsInflight.delete(electionId) })
-  policyCountsInflight.set(electionId, run)
-  return run
-}
 
 /**
  * 政見清單（257 KB）＋有政見的人物（91 KB）。列表頁與詳情頁要，公民提問頁不要。
@@ -908,7 +868,8 @@ async function fetchPoliticianPage(
 ): Promise<PageResponse<RawPolitician>> {
   const key = `pol|${electionId}|${region ?? ''}|${subRegion ?? ''}|${[...electionTypes].sort().join('+')}|${from}-${to}`
   const hit = typeof window === 'undefined' ? undefined : await idbGet<PageResponse<RawPolitician>>(key)
-  if (hit) {
+  // 快取裡是承諾數上線之前的舊列（參選列沒有 pledgeCount）就當沒有，不然卡片會缺數字
+  if (hit && rawPageHasCounts(hit.data)) {
     void fetchPoliticianPageNet(electionId, region, subRegion, electionTypes, from, to).then(r => idbPut(key, r)).catch(() => {})
     return hit
   }
@@ -1190,8 +1151,6 @@ export interface DataSnapshot {
   policyMatrix?: PolicyMatrix | null
   /** 數據分佈頁的全台與各縣市聚合（只有 /regional-data 的切片有；沒給＝這一頁不需要，瀏覽器端要用時自己撈） */
   regionalData?: RegionalDataSet
-  /** 每人每屆承諾數／政見數對照（選舉頁的切片帶那一屆；建置端的 full 帶全部屆別）。沒給＝這一頁不需要，瀏覽器端要用時自己撈 */
-  policyCounts?: PolicyCountsSlice[]
   /** 政策脈絡（#349）：脈絡一覽帶整份（lineagesComplete=true）、脈絡頁帶那一條。沒給＝這一頁不需要 */
   lineages?: Lineage[]
   lineagesComplete?: boolean
@@ -1256,8 +1215,6 @@ export function applyDataSnapshot(snapshot: DataSnapshot): void {
   // 數據分佈聚合：同樣沒帶就清空（預渲染一頁一頁套快照）
   regionalData.value = snapshot.regionalData ?? null
   if (!snapshot.regionalData) regionalDataPromise = null
-  // 承諾數對照：同樣沒帶就清空（預渲染一頁一頁套快照）
-  policyCountsByElection.value = slicesToState(snapshot.policyCounts)
   // 政策脈絡：快照沒帶就清空（預渲染一頁一頁套快照，前一頁的脈絡不該留到下一頁）
   lineages.value = snapshot.lineages ?? []
   lineagesComplete.value = snapshot.lineagesComplete === true
@@ -1586,9 +1543,7 @@ export function useSupabase() {
     ensureDistricts,
     ensureDiscussions,
     ensurePolicies,
-    ensurePolicyCounts,
     policyCountsByElection,
-    policyCountsFailed,
     policiesLoadFailed,
     ensureVerificationSources,
     policiesComplete,
