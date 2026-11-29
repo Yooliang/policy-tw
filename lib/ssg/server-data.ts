@@ -11,7 +11,6 @@ import {
   ensureDistricts,
   ensureDiscussions,
   ensurePolicies,
-  fetchPolicyCountRows,
   fetchRegionalDataSet,
   ensureVerificationSources,
 } from '../../composables/useSupabase'
@@ -32,7 +31,7 @@ import { supabasePublic } from '../supabase'
 import { directoryFor, partyListFor } from './page-data'
 import { buildSitemapMeta } from '../sitemap'
 import { summarizePolicies } from '../policy-summary'
-import { groupRowsByElection, rawRowsFromPolicies, type PolicyCountsSlice, type RawPolicyCountRow } from '../policy-counts'
+import { fillCountsFromPolicies, rawRowsFromPolicies, sumCountsOf } from '../policy-counts'
 import type { Policy } from '../../types'
 import type { RegionalDataSet } from '../regional-overview'
 
@@ -49,29 +48,24 @@ export function ensureFullDataset(): Promise<DataSnapshot> {
 }
 
 /**
- * 每人每屆承諾數對照（選舉頁預渲染用）：讀視圖 politician_election_policy_counts（全部屆別約 2 千多列）。
- * 視圖還沒上線（migration 比前端晚幾分鐘套上）時，退回用已載入的政見自己算同一份，並印警告；
- * 視圖在的時候跟政見清單對一次帳，對不上只警告（建置到結束之間資料可能剛好變動），不中止。
+ * 每人每屆承諾數（選舉頁預渲染用）：數字在 politicians_with_elections 的 elections[].pledgeCount／policyCount，
+ * 隨人物一起讀進來（2026-11-29），不再另撈視圖 politician_election_policy_counts。
+ * 資料庫還沒套上新欄位（migration 比前端晚幾分鐘套上）時參選列沒有數字，退回用已載入的政見自己算並印警告；
+ * 資料庫有數字時跟政見清單對一次帳，對不上只警告（資料庫是最多 5 分鐘前的快照，建置到結束之間資料也可能剛好變動），不中止。
  */
-async function loadPolicyCounts(policies: Policy[]): Promise<PolicyCountsSlice[]> {
-  // 視圖不存在不是暫時性失敗，不重試：run 回 null 直接走退路
-  const raw = await withRetry<RawPolicyCountRow[] | null>(
-    'politician_election_policy_counts',
-    async () => {
-      try { return await fetchPolicyCountRows() } catch (err) { if (isMissingRelation(err)) return null; throw err }
-    },
-    (r) => r === null || r.length > 0,
-  )
-  if (raw === null) {
-    console.warn('[ssg] 視圖 politician_election_policy_counts 還不存在，這次用政見清單自己算承諾數對照')
-    return groupRowsByElection(rawRowsFromPolicies(policies))
+function withPolicyCounts(politicians: Politician[], policies: Policy[]): Politician[] {
+  const { politicians: filledList, filled } = fillCountsFromPolicies(politicians, policies)
+  if (filled > 0) {
+    console.warn(`[ssg] 資料庫的人物視圖還沒帶承諾數（${filled} 筆參選列缺數字），這次用政見清單自己算`)
+    return filledList
   }
-  const sum = (rows: RawPolicyCountRow[], k: 'pledge_count' | 'policy_count') => rows.reduce((n, r) => n + r[k], 0)
+  const theirs = sumCountsOf(politicians)
   const mine = rawRowsFromPolicies(policies)
-  if (sum(raw, 'pledge_count') !== sum(mine, 'pledge_count') || sum(raw, 'policy_count') !== sum(mine, 'policy_count')) {
-    console.warn(`[ssg] 承諾數對照跟政見清單對不上（視圖 承諾 ${sum(raw, 'pledge_count')}／政見 ${sum(raw, 'policy_count')}，清單 ${sum(mine, 'pledge_count')}／${sum(mine, 'policy_count')}）`)
+  const sum = (k: 'pledge_count' | 'policy_count') => mine.reduce((n, r) => n + r[k], 0)
+  if (theirs.pledge !== sum('pledge_count') || theirs.policy !== sum('policy_count')) {
+    console.warn(`[ssg] 參選列上的承諾數跟政見清單對不上（資料庫 承諾 ${theirs.pledge}／政見 ${theirs.policy}，清單 ${sum('pledge_count')}／${sum('policy_count')}）`)
   }
-  return groupRowsByElection(raw)
+  return politicians
 }
 
 async function loadFullDataset(): Promise<DataSnapshot> {
@@ -115,7 +109,7 @@ async function loadFullDataset(): Promise<DataSnapshot> {
     (r) => r.length > 0,
   )
   // 已軟合併的人物不預渲染也不進清單：直接開舊網址會在客戶端載到 merged_into 再轉向
-  const politicians = dedupeById(rows.filter((r) => !r.merged_into).map(mapPolitician))
+  const politicians = withPolicyCounts(dedupeById(rows.filter((r) => !r.merged_into).map(mapPolitician)), base.policies)
   if (politicians.length === 0) {
     throw new Error('[ssg] politicians_with_elections 回傳 0 筆，中止建置')
   }
@@ -130,9 +124,8 @@ async function loadFullDataset(): Promise<DataSnapshot> {
   const partyRegistry = await loadPartyRegistry()
   console.log(`[ssg] dataset ready: policies=${base.policies.length} politicians=${politicians.length} (rows=${rows.length}) referencedPoliticians=${referenced.size} elections=${base.elections.length} discussions=${base.discussions.length} lineages=${lineages.length} parties=${partyRegistry.parties.length}`)
   const policyMatrix = await loadPolicyMatrix()
-  const policyCounts = await loadPolicyCounts(base.policies)
   const regionalData = await loadRegionalData()
-  return { ...base, politicians, stats, lineages, lineagesComplete: true, partyRegistry, policyMatrix, policyCounts, ...(regionalData ? { regionalData } : {}) }
+  return { ...base, politicians, stats, lineages, lineagesComplete: true, partyRegistry, policyMatrix, ...(regionalData ? { regionalData } : {}) }
 }
 
 /**

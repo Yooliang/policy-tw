@@ -75,7 +75,7 @@ const route = useRoute()
  * 上次定位的還原（restoreLocation）仍只限手機寬度。
  */
 const panelLayout = () => typeof window !== 'undefined'
-const { elections, politicians, policies, locations, categories, getElectionBySegment, getPoliticianElectionData, loading, error, getElectoralDistrictByTownship, electoralDistrictAreas, ensureDistricts, ensureOfficialRegionalStats, loadPoliticiansByElection, loadedElections, ensurePolicies, policiesComplete, ensurePolicyCounts, policyCountsByElection, policyCountsFailed, policiesLoadFailed, retry, politicianListIncomplete, availableElectionTypes, townshipDirectory, loadTownshipDirectory } = useSupabase()
+const { elections, politicians, policies, locations, categories, getElectionBySegment, getPoliticianElectionData, loading, error, getElectoralDistrictByTownship, electoralDistrictAreas, ensureDistricts, ensureOfficialRegionalStats, loadPoliticiansByElection, loadedElections, ensurePolicies, policiesComplete, policyCountsByElection, policiesLoadFailed, retry, politicianListIncomplete, availableElectionTypes, townshipDirectory, loadTownshipDirectory } = useSupabase()
 
 // Helper: 取得候選人在該選舉的類型
 function getElectionType(politician: any): string | undefined {
@@ -175,9 +175,8 @@ async function loadElectionData(id: number, region: string, subRegion: string) {
 }
 
 onMounted(() => {
-  // 卡片上的「N 項承諾」與 SEO 描述的政見數：每人每屆承諾數對照（幾 KB，預渲染已嵌就不撈；縣市／鄉鎮頁只嵌了那一頁的人，這裡補整屆）。
-  // 不是 ensurePolicies：整份政見清單 14,000 筆，這一頁預設的候選人檢視用不到。
-  ensurePolicyCounts(electionId.value)
+  // 卡片上的「N 項承諾」與 SEO 描述的政見數：數字就在每位候選人那一屆的參選列上（人物一到就有），不用另外撈。
+  // 也不是 ensurePolicies：整份政見清單 14,000 筆，這一頁預設的候選人檢視用不到。
   // 首屏只要候選人清單（路由解析時已經先發了，這裡接手同一個 promise，見 router/index.ts）。
   // 次要資料等第一批卡片載完、畫上去之後才抓（2026-10-31，載入順序優化）：
   // 政見清單 257 KB 與選舉區對應 77 KB 以前在這裡一掛載就發，在行動網路上跟卡片搶頻寬。
@@ -252,8 +251,6 @@ watch(viewMode, (now, before) => {
   void loadElectionData(electionId.value, selectedRegion.value, selectedSubRegion.value)
   void ensureDistricts()
 })
-// 換屆（站內連結切到別屆）時補那一屆的承諾數對照
-watch(electionId, (id) => { if (typeof window !== 'undefined') ensurePolicyCounts(id) })
 /** 手機版（X 式版面）目前停在哪一種參選人類型（網址 ?tab=；空字串＝這一頁第一個有資料的類型） */
 const mobileTab = ref('')
 /** 承諾頁籤的頁碼（網址 ?page=，字串形式給 queryField；實際頁碼看 pledgePage） */
@@ -1800,7 +1797,6 @@ useSwipeTabs(swipeEl, {
       <!-- VIEW: Politicians -->
 
       <div v-if="viewMode === 'politicians'" class="animate-fade-in">
-        <LoadError v-if="policyCountsFailed[electionId]" inline message="暫時讀不到各候選人的承諾數" class="mb-3" data-testid="pledge-counts-error" @retry="retry()" />
         <!-- 排序（純圖示）：預設有號次照號次、沒有就姓名筆畫；不讓活動量決定誰排第一 -->
         <div class="flex justify-end mb-2 md:hidden">
           <SortIcons v-model="sortMode" :options="SORT_OPTIONS" />
