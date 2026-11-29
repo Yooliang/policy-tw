@@ -1,5 +1,6 @@
 /**
- * 承諾數／政見數存到參選紀錄列（migration 20261129040000_policy_counts_on_participation.sql，2026-11-29）守門。
+ * 承諾數／政見數存到參選紀錄列（migration 20261129040000_policy_counts_on_participation.sql 加欄與刷新函式，
+ * 20261129050000_politicians_with_elections_counts.sql 改視圖；2026-11-29 因死鎖拆成兩支）守門。
  *
  *   A. 文字層：欄位、刷新函式同寫兩處且 SKIP LOCKED、視圖 JSON 只在尾端多兩個鍵（既有鍵與順序不變）、
  *      檔頭有每日呼叫量變化
@@ -22,8 +23,10 @@ const ORIG = await read("20261118120000_politician_election_policy_counts.sql");
 const CACHE = await read("20261128080000_policy_counts_cache.sql");
 const PREV_VIEW_MIG = await read("20261111170000_identity_auto_resolve.sql");
 const MIG = await read("20261129040000_policy_counts_on_participation.sql");
+const VIEW_MIG = await read("20261129050000_politicians_with_elections_counts.sql");
 const noComments = (s: string) => s.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 const sql = noComments(MIG);
+const viewSql = noComments(VIEW_MIG);
 
 Deno.test("A1 欄位：兩個數字 NOT NULL DEFAULT 0、更新時間可空", () => {
   assert(/ADD COLUMN IF NOT EXISTS pledge_count INTEGER NOT NULL DEFAULT 0/.test(sql));
@@ -54,11 +57,21 @@ Deno.test("A3 視圖：elections[] 只在尾端多 pledgeCount、policyCount，�
     return [...obj.matchAll(/'([A-Za-z]+)',/g)].map((m) => m[1]);
   };
   const before = keysOf(PREV_VIEW_MIG);
-  const after = keysOf(MIG);
+  const after = keysOf(VIEW_MIG);
   assert(before.length >= 12, `抓不到舊的鍵（${before.join(",")}）`);
   assertEquals(after, [...before, "pledgeCount", "policyCount"]);
-  assert(/ALTER VIEW politicians_with_elections SET \(security_invoker = on\)/.test(sql));
-  assert(!/GRANT\b[^;]*politicians_with_elections/.test(sql), "權限不動（CREATE OR REPLACE 保留原有 GRANT）");
+  assert(/ALTER VIEW politicians_with_elections SET \(security_invoker = on\)/.test(viewSql));
+  assert(!/GRANT\b[^;]*politicians_with_elections/.test(viewSql), "權限不動（CREATE OR REPLACE 保留原有 GRANT）");
+});
+
+Deno.test("A3b 拆分：040000 不含視圖改建；050000 以 SET LOCAL lock_timeout 開頭、只動視圖", () => {
+  assert(!/CREATE OR REPLACE VIEW politicians_with_elections/.test(sql), "040000 不可再改建視圖（與 ALTER TABLE 同事務會死鎖）");
+  assert(!/ALTER VIEW politicians_with_elections/.test(sql));
+  assert(/^SET LOCAL lock_timeout = '15s';\s*\nALTER TABLE politician_elections ADD COLUMN/m.test(sql), "040000 的 ALTER TABLE 前要有 lock_timeout");
+  assert(VIEW_MIG.startsWith("SET LOCAL lock_timeout = '15s';"), "050000 第一行是 lock_timeout");
+  assert(/CREATE OR REPLACE VIEW politicians_with_elections/.test(viewSql));
+  assert(!/\bALTER TABLE\b/i.test(viewSql), "050000 不碰表結構");
+  assert(!/CREATE (OR REPLACE )?FUNCTION|CREATE TRIGGER|cron\.schedule|\bUPDATE\b|\bINSERT\b|\bDELETE\b/i.test(viewSql), "050000 只動視圖");
 });
 
 Deno.test("A4 檔頭寫了每日呼叫量變化（含數字）與觸發器影響", () => {
@@ -117,6 +130,7 @@ async function buildDb(): Promise<PGlite> {
   await db.exec(ORIG);
   await db.exec(CACHE);
   await db.exec(MIG);
+  await db.exec(VIEW_MIG);
   // 正式庫的視圖權限來自更早的 migration，CREATE OR REPLACE 不會動它（A3 守著本支不碰 GRANT）；測試庫這裡補上
   await db.exec(`GRANT SELECT ON politicians_with_elections TO anon, authenticated`);
   return db;
