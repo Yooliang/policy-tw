@@ -1,5 +1,5 @@
 /**
- * 補 2022 選舉公報對照 75 區（migration 20261130010000_election_bulletins_2022_fill.sql）——PGlite 真的執行該 migration：
+ * 補 2022 選舉公報對照 75 區（migration 20261130012000_election_bulletins_2022_fill.sql）——PGlite 真的執行該 migration：
  *   - 缺的 74 個選舉單位（議員 58、鄉鎮市長 15、嘉義市延選 1）每個都有對照列，鍵的寫法與既有列一致；
  *   - 宜蘭縣議員第 11 選舉區站上沒有檔，不補；
  *   - paths 每列 1～4 份、路徑是 111/ 開頭的 .pdf、沒有該轉 %XX 的字元；
@@ -12,7 +12,7 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 
-const MIGRATION = "20261130010000_election_bulletins_2022_fill.sql";
+const MIGRATION = "20261130012000_election_bulletins_2022_fill.sql";
 const sql = (await Deno.readTextFile(new URL(`../../migrations/${MIGRATION}`, import.meta.url))).replace(/\r\n/g, "\n");
 
 const nn = (n: number) => `第${String(n).padStart(2, "0")}選舉區`;
