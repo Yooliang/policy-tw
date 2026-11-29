@@ -32,14 +32,20 @@ const IDENTITY_TYPES = new Set(["politician", "candidacy"]);
 /** 純函式：把爭議組成任務（標題／說明／正反雙方來源） */
 export function buildAdjudicationTask(c: DisputedContribution, votes: readonly DisputeVote[], reason: string): TaskInput {
   const disagree = votes.filter((v) => v.verdict === "disagree");
-  const evidence = disagree.map((v) => v.evidence_url).filter((u): u is string => typeof u === "string" && u.length > 0);
+  const agree = votes.filter((v) => v.verdict === "agree");
+  const unsure = votes.filter((v) => v.verdict === "unsure");
+  // 正反兩邊附的網址都給（2026-11-30：裁決者要看得到同意票附的佐證，不只反對票的反證）
+  const evidence = [...disagree, ...agree].map((v) => v.evidence_url).filter((u): u is string => typeof u === "string" && u.length > 0);
   const hint_sources = [...new Set([...(c.source_urls ?? []), ...evidence])];
   const summary = summarizeContribution({ contribution_type: c.contribution_type, payload: c.payload, applied_politician_id: null, applied_policy_id: null }).summary;
   const objections = disagree.length > 0
     ? disagree.map((v) => `${v.agent_name ?? "?"}：${v.note ?? "（無說明）"}${v.evidence_url ? `（${v.evidence_url}）` : ""}`).join("；")
     : "無";
+  const line = (v: DisputeVote) => `${v.agent_name ?? "?"}：${(v.note ?? "（無說明）").slice(0, 300)}${v.evidence_url ? `（${v.evidence_url}）` : ""}`;
+  const approvals = agree.length > 0 ? agree.map(line).join("；") : "無";
+  const unsures = unsure.length > 0 ? `${unsure.length} 票：${unsure.map(line).join("；")}` : "無";
   const identityHint = IDENTITY_TYPES.has(c.contribution_type) ? "；若爭點是同名多位判不出，payload 多帶 resolved_politician_id 指認" : "";
-  const description = `${reason}。原貢獻（${c.contribution_type}，提交者 ${c.agent_name ?? "?"}）：${summary}；payload：${JSON.stringify(c.payload).slice(0, 300)}。反對意見：${objections}。` +
+  const description = `${reason}。原貢獻（${c.contribution_type}，提交者 ${c.agent_name ?? "?"}）：${summary}；payload：${JSON.stringify(c.payload).slice(0, 300)}。反對意見：${objections}。同意意見：${approvals}。不確定：${unsures}。（完整投票在 item.current.votes）` +
     `${c.last_error ? `落庫錯誤：${c.last_error}（可能是資料問題，可改提 correction）。` : ""}` +
     `請打開 hint_sources 裡正反雙方的來源獨立判斷，用 contribution_type=adjudication 回報 {contribution_id, verdict: "uphold"（原貢獻正確）或 "reject"（原貢獻有誤）, reason（≥20 字）, checked_urls}${identityHint}。3 票同向即定案。`;
   return {
@@ -98,7 +104,10 @@ export const FIX_PRIORITY = 2;
 /** 純函式：把反對意見組成一筆「請修好它」的任務 */
 export function buildFixTask(c: DisputedContribution, votes: readonly DisputeVote[]): TaskInput {
   const disagree = votes.filter((v) => v.verdict === "disagree");
-  const evidence = disagree.map((v) => v.evidence_url).filter((u): u is string => typeof u === "string" && u.length > 0);
+  const agree = votes.filter((v) => v.verdict === "agree");
+  const unsure = votes.filter((v) => v.verdict === "unsure");
+  // 正反兩邊附的網址都給（2026-11-30：裁決者要看得到同意票附的佐證，不只反對票的反證）
+  const evidence = [...disagree, ...agree].map((v) => v.evidence_url).filter((u): u is string => typeof u === "string" && u.length > 0);
   const hint_sources = [...new Set([...(c.source_urls ?? []), ...evidence])];
   const summary = summarizeContribution({ contribution_type: c.contribution_type, payload: c.payload, applied_politician_id: null, applied_policy_id: null }).summary;
   const objections = disagree.length > 0

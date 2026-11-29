@@ -50,3 +50,11 @@ Deno.test("skip=佇列上真實存在的 task_id → 照舊：記 skips、推回
   assertEquals((skipsWritten(calls)[0].body as { task_id?: string }).task_id, REAL);
   assertEquals(pushedBack(calls, REAL).length, 1);
 });
+
+Deno.test("skip=verify:<佇列上真實存在的驗證票> → 記 skips、推回隊尾（爭點驗證拿不準時的釋放，不投票也不扣分）", async () => {
+  const id = "verify:11111111-2222-4333-8444-555555555555";
+  const calls = await runSkip(id, [id]);
+  assertEquals(skipsWritten(calls).length, 1);
+  assertEquals((skipsWritten(calls)[0].body as { task_id?: string }).task_id, id);
+  assertEquals(pushedBack(calls, id).length, 1);
+});
