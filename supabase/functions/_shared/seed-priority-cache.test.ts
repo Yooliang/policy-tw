@@ -77,7 +77,8 @@ Deno.test("A5 靜態部分用到的純函式，最新定義檔名沒變（改了
     task_level_text: "20261121193000_priority_bands.sql",
     task_level_days: "20261121193000_priority_bands.sql",
     task_kind_days: "20261121193000_priority_bands.sql",
-    task_band_seconds: "20261121193000_priority_bands.sql",
+    // 20261130010000 起 term_policy_missing 加設定表的 priority_days；那支 migration 以 epoch＋1 讓快取失效一次，所以版本字串不換
+    task_band_seconds: "20261130010000_term_pledge_backfill_2022.sql",
     latest_election_base_seconds: "20261121193000_priority_bands.sql",
     task_year_priority_seconds: "20261121193000_priority_bands.sql",
     election_year_priority_seconds: "20261112005000_election_year_priority.sql",
@@ -132,6 +133,7 @@ async function freshDb(migText: string): Promise<PGlite> {
     CREATE TABLE politician_elections (id serial PRIMARY KEY, politician_id uuid NOT NULL, election_id integer, election_type text);
     CREATE TABLE task_dispatches (task_id text PRIMARY KEY, boost_seconds integer NOT NULL DEFAULT 0);
     CREATE TABLE fake_contrib_level (cid uuid PRIMARY KEY, lvl text);
+    CREATE TABLE election_task_config (election_id integer PRIMARY KEY, priority_days integer NOT NULL DEFAULT 0);
     CREATE FUNCTION manual_front_seconds(p_task_id text) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_task_id LIKE 'manual-front%' THEN 100::bigint ELSE 0::bigint END $$;
     CREATE FUNCTION verify_ticket_election_type(p text) RETURNS text LANGUAGE sql STABLE AS $$ SELECT NULL::text $$;
   `);
