@@ -193,3 +193,20 @@ Deno.test("修正任務：沒有反對說明時不建（那是落庫失敗轉 di
   const task = buildFixTask(c, [{ verdict: "unsure", evidence_url: null, note: "看不出來", agent_name: "x" }]);
   assert(task.description!.includes("（沒有留下反對說明）"), "沒有反對票就要照實說，不要假裝有意見");
 });
+
+Deno.test("裁決任務敘述：同意意見與不確定也列出來（不只反對票），同意票附的網址進 hint_sources", () => {
+  const mixed = [
+    ...votes,
+    { contribution_id: C1, verdict: "agree", evidence_url: "https://example.test/agree-src", note: "網頁原始碼第三段寫了", agent_name: "dave", resolved_politician_id: null },
+    { contribution_id: C1, verdict: "unsure", evidence_url: null, note: "連結打不開", agent_name: "erin", resolved_politician_id: null },
+  ];
+  const task = buildAdjudicationTask(disputedPolicy, mixed, "票數過多");
+  const d = String(task.description);
+  assert(d.includes("反對意見：") && d.includes("選舉公報沒有這條"));
+  assert(d.includes("同意意見：") && d.includes("網頁原始碼第三段寫了") && d.includes("dave"), "同意票理由要在敘述裡");
+  assert(d.includes("不確定：1 票") && d.includes("連結打不開"), "不確定票也要列");
+  assert(d.includes("item.current.votes"));
+  assert(task.hint_sources?.includes("https://example.test/agree-src"), "同意票的網址也是來源");
+  // 沒有同意票時寫「無」，不憑空捏造
+  assert(String(buildAdjudicationTask(disputedPolicy, votes, "兩票反對").description).includes("同意意見：無"));
+});
