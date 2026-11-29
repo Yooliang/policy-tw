@@ -242,10 +242,10 @@ Deno.test("A9 回給代理的那句話：進度追蹤類查無說明遞增冷卻
     const m = await say(`auto:${t}:${POLICY_ID}`, "not_found");
     assert(m.includes("查無公開進度") && m.includes(String(NOT_FOUND_COOLDOWN_DAYS)) && m.includes(String(PROGRESS_REPEAT_COOLDOWN_DAYS)), m);
   }
-  // 別的型別、別的 outcome：話沒變（不提 30 天）
+  // 別的型別、別的 outcome：不拿進度追蹤那套話（一般 not_found 的階梯第 1 格現在也是 30 天，所以不能再用數字判斷，2026-11-29 #1099）
   for (const [t, o] of [["policy_missing", "not_found"], ["progress_stale", "confirmed"], ["deadline_due", "unreachable"]] as const) {
     const m = await say(`auto:${t}:${POLICY_ID}`, o);
-    assert(!m.includes(String(PROGRESS_REPEAT_COOLDOWN_DAYS)), m);
+    assert(!m.includes("查無公開進度"), m);
   }
   assert(inserted.some((r) => r.task_id === `auto:progress_stale:${POLICY_ID}` && r.outcome === "not_found"), "仍然記一筆 task_checks（outcome 照填）");
 });
