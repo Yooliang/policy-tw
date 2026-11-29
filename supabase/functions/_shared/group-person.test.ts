@@ -130,11 +130,11 @@ Deno.test("H3 落庫（2026-11-09 逐人階梯）：not_found／confirmed／unre
   }
 });
 
-Deno.test("H4 not_found 的回應講真正的階梯天數（5／10／20、第 4 次起結案），不是舊的「2 天內不會再派」", async () => {
+Deno.test("H4 not_found 的回應講真正的階梯天數（30／60／120、第 4 次起結案），不是舊的「2 天內不會再派」", async () => {
   const { db } = fakeDb(TARGET);
   const out = await applyContribution(db as never, rowOf({ outcome: "not_found", person_key: "掛錯人:57044", politician_election_id: 57044 }));
   const m = String(out.message);
-  assert(m.includes("5 天") && m.includes("10 天") && m.includes("20 天") && m.includes("第 4 次起結案"), m);
+  assert(m.includes("30 天") && m.includes("60 天") && m.includes("120 天") && m.includes("第 4 次起結案"), m);
   assert(!m.includes("2 天內"), m);
   const c = String((await applyContribution(fakeDb(TARGET).db as never, rowOf({ outcome: "confirmed", person_key: "party:2026|某縣|某人" }))).message);
   assert(c.includes("5 天") && c.includes("10 天") && c.includes("第 3 次起結案"), c);
