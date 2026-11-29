@@ -58,15 +58,23 @@ async function walk(db: PGlite, taskId: string, outcomes: string[]): Promise<num
   return out;
 }
 
-Deno.test("A1 SQL 設定表初值＝TS CHECK_LADDER_DAYS（not_found 5/10/20、confirmed 5/10）", async () => {
+Deno.test("A1 SQL 設定表現值＝TS CHECK_LADDER_DAYS（初值 20261109150000：confirmed 5/10；not_found 初值 5/10/20，20261129060000 改 30/60/120）", async () => {
   const sql = await mig();
   const tail = sql.slice(sql.indexOf("INSERT INTO task_check_ladder_settings"));
-  for (const o of ["not_found", "confirmed"] as const) {
-    const m = new RegExp(`'${o}', ARRAY\\[([0-9, ]+)\\]`).exec(tail);
-    assert(m, o);
-    assertEquals(m![1].split(",").map((x) => Number(x.trim())), [...CHECK_LADDER_DAYS[o]]);
-  }
-  assertEquals([...CHECK_LADDER_DAYS.not_found], [5, 10, 20]);
+  const parse = (s: string) => s.split(",").map((x) => Number(x.trim()));
+  const mc = /'confirmed', ARRAY\[([0-9, ]+)\]/.exec(tail);
+  assert(mc, "confirmed");
+  assertEquals(parse(mc![1]), [...CHECK_LADDER_DAYS.confirmed]);
+  const mn = /'not_found', ARRAY\[([0-9, ]+)\]/.exec(tail);
+  assert(mn, "not_found 初值");
+  assertEquals(parse(mn![1]), [5, 10, 20]);
+  // not_found 的現值來自後來的 UPDATE migration
+  let updSql = "";
+  for await (const e of Deno.readDir(MIGRATIONS)) if (e.name.startsWith("20261129060000")) updSql = (await Deno.readTextFile(new URL(e.name, MIGRATIONS))).replace(/\r\n/g, "\n");
+  const mu = /^UPDATE task_check_ladder_settings SET days = ARRAY\[([0-9, ]+)\] WHERE outcome = 'not_found'/m.exec(updSql);
+  assert(mu, "20261129060000 的 UPDATE");
+  assertEquals(parse(mu![1]), [...CHECK_LADDER_DAYS.not_found]);
+  assertEquals([...CHECK_LADDER_DAYS.not_found], [30, 60, 120]);
   assertEquals([...CHECK_LADDER_DAYS.confirmed], [5, 10]);
 });
 
@@ -90,7 +98,7 @@ Deno.test("A2 例外清單 SQL 與 TS 一致", async () => {
 Deno.test("B1 階梯：not_found＋confirmed 合計計次，天數看當下那筆的 outcome；超過該 outcome 的格數進結案視圖（第 3 次 confirmed 結案、第 4 次 not_found 結案）", async () => {
   const db = await ladderDb();
   const T = "auto:policy_missing:p1";
-  assertEquals(await walk(db, T, ["not_found", "confirmed", "not_found", "confirmed"]), [5, 10, 20, 10]);
+  assertEquals(await walk(db, T, ["not_found", "confirmed", "not_found", "confirmed"]), [30, 10, 120, 10]);
   const closed = await db.query<{ task_id: string }>(`SELECT task_id FROM task_ladder_closed`);
   assertEquals(closed.rows.map((r) => r.task_id), [T]);
   const db2 = await ladderDb();
@@ -159,10 +167,10 @@ Deno.test("D confirmed 落庫後 applyNoChange 的訊息講階梯（一般任務
   assert(r.message.includes("不需要別人驗證") && r.message.includes(String(CHECK_LADDER_DAYS.confirmed[0])), r.message);
 });
 
-Deno.test("B4 號次缺口（cand_no、cand_no_recheck）走階梯：not_found 5/10/20 第 4 次結案、confirmed 5/10 第 3 次結案（20261109190000；原本是例外、一個任務被確認 2～6 次還在派）", async () => {
+Deno.test("B4 號次缺口（cand_no、cand_no_recheck）走階梯：not_found 30/60/120 第 4 次結案、confirmed 5/10 第 3 次結案（20261109190000；原本是例外、一個任務被確認 2～6 次還在派）", async () => {
   const db = await ladderDb();
   const P = "auto:candidacy_source_missing";
-  assertEquals(await walk(db, `${P}:cand_no:2026:村里長:苗栗縣:頭份市:p2`, ["not_found", "not_found", "not_found"]), [5, 10, 20]);
+  assertEquals(await walk(db, `${P}:cand_no:2026:村里長:苗栗縣:頭份市:p2`, ["not_found", "not_found", "not_found"]), [30, 60, 120]);
   assertEquals((await db.query(`SELECT 1 FROM task_ladder_closed`)).rows.length, 0);
   await walk(db, `${P}:cand_no:2026:村里長:苗栗縣:頭份市:p2`, ["not_found"]);
   assertEquals((await db.query(`SELECT 1 FROM task_ladder_closed`)).rows.length, 1);

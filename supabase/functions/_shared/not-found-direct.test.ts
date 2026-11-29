@@ -45,7 +45,7 @@ async function days(taskId: string, outcome: string, priorNotFound = 0): Promise
     CREATE FUNCTION task_unreachable_cooldown_days() RETURNS integer LANGUAGE sql AS $$ SELECT 2 $$;
     CREATE FUNCTION task_check_cooldown_days() RETURNS integer LANGUAGE sql AS $$ SELECT ${TASK_CHECK_COOLDOWN_DAYS} $$;
     CREATE TABLE task_check_ladder_settings (outcome text PRIMARY KEY, days integer[] NOT NULL);
-    INSERT INTO task_check_ladder_settings VALUES ('not_found', ARRAY[5,10,20]), ('confirmed', ARRAY[5,10]);
+    INSERT INTO task_check_ladder_settings VALUES ('not_found', ARRAY[30,60,120]), ('confirmed', ARRAY[5,10]);
     ${await latestFn("task_check_ladder_days(")}
     ${await latestFn("task_check_ladder_exempt(")}
     ${await latestFn("task_not_found_cooldown_days(")}
