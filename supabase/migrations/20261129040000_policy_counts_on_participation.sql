@@ -1,5 +1,9 @@
 -- 承諾數／政見數存到人物列表本來就讀的那一列上（2026-11-29）
 --
+-- 2026-11-29 13:1x 拆分原因：同事務 ALTER TABLE politician_elections ＋ 改建人物視圖，
+--   與線上讀視圖的請求形成死鎖（40P01），db push 兩次整筆退回；視圖改建移到 20261129050000_politicians_with_elections_counts.sql。
+--   本支從未在任何環境套用過，所以改檔不會造成環境分叉。
+--
 -- 為什麼：
 --   選舉頁卡片「N 項承諾」原本是人物（全域狀態：politicians_with_elections／get_politicians_by_level）與數字
 --   （視圖 politician_election_policy_counts）兩份資料、兩趟請求：人物先出現，掛載後才補撈該屆的數字
@@ -12,9 +16,7 @@
 --   2. policy_counts_cache_refresh() 同一輪同時寫快取表與 politician_elections；只 UPDATE 數字真的變了的列，
 --      鎖不到的列這一輪跳過、下一輪補（FOR UPDATE SKIP LOCKED，依 id 排序取鎖，避免與交件落庫互鎖）。
 --      該屆沒有任何政見的人，數字寫回 0（與視圖「沒有列＝0」一致）。migration 內先灌滿一次。
---   3. 視圖 politicians_with_elections 的 elections[] 每筆帶 pledgeCount、policyCount（加在 JSON 最後，
---      既有欄位名與順序不變；get_politicians_by_level／get_politicians_by_filters 回傳 SETOF 這個視圖，自動帶出）。
---      視圖仍是 security_invoker，anon 對 politician_elections 的 SELECT 是表層級，新欄位不需要另外授權。
+--   3. 視圖 politicians_with_elections 的 elections[] 帶 pledgeCount、policyCount：移到 20261129050000（見上面拆分原因）。
 --   4. 快取表與薄殼視圖 politician_election_policy_counts 保留（預渲染對帳與其他讀者還在用），這支不刪。
 --
 -- politician_elections 上的觸發器，這個 UPDATE 會連帶觸發哪些（2026-11-29 對 migrations 全文搜尋）：
@@ -31,15 +33,15 @@
 -- 行為變更：5 分鐘內新寫的政見／承諾，卡片上的數字晚最多 5 分鐘（與 #1092 相同）。
 -- 每日呼叫量變化：排程 0 新增（同一支 5 分鐘刷新多寫一張表）；REST 預估 −1,442,794／天（閘道 2026-11-29 24 小時實數，前端不再另撈該視圖）。
 --
--- 視圖重建的註記：#345 第二階段：職稱改讀任期表（offices 照 20261111170000 的定義，讀 politician_offices 任期表），本支只在 elections[] 尾端加兩個鍵。
---
 -- 回滾（一行一行貼，不丟資料）：
 --   1. 前端改回補撈之前，不要先動資料庫（新前端讀 elections[].pledgeCount）。
 --   2. policy_counts_cache_refresh() 換回 20261128080000 的定義（只寫快取表）。
---   3. politicians_with_elections 換回 20261111170000 的定義（elections[] 不帶兩個鍵）。
+--   3. politicians_with_elections 換回 20261111170000 的定義（elections[] 不帶兩個鍵）；這一步屬 20261129050000 的回滾。
 --   4. ALTER TABLE politician_elections DROP COLUMN pledge_count, DROP COLUMN policy_count, DROP COLUMN counts_updated_at;
 --
 -- 依賴：politician_elections.id 有唯一索引（20261006034510）；(politician_id, election_id) 有唯一索引（20260911000003）。
+
+SET LOCAL lock_timeout = '15s';
 
 -- ------------------------------------------------------------
 -- 1. 欄位（NOT NULL DEFAULT 常數：PostgreSQL 11 起不重寫整表）
@@ -109,57 +111,3 @@ GRANT EXECUTE ON FUNCTION policy_counts_cache_refresh() TO service_role;
 
 -- 首次灌滿（快取表與參選紀錄列一起）
 SELECT policy_counts_cache_refresh();
-
--- ------------------------------------------------------------
--- 3. 人物視圖：elections[] 每筆多帶 pledgeCount、policyCount（加在最後，其餘一字不動）
--- ------------------------------------------------------------
-CREATE OR REPLACE VIEW politicians_with_elections AS
-SELECT p.id,
-    p.name,
-    p.party,
-    p.status,
-    p.election_type,
-    p."position",
-    p.current_position,
-    COALESCE(r.region, p.region) AS region,
-    COALESCE(r.sub_region, p.sub_region) AS sub_region,
-    COALESCE(r.village, p.village) AS village,
-    p.avatar_url,
-    p.slogan,
-    p.bio,
-    p.education,
-    p.experience,
-    p.birth_year,
-    p.education_level,
-    COALESCE(( SELECT json_agg(pe.election_id) AS json_agg
-           FROM politician_elections pe
-          WHERE (pe.politician_id = p.id)), '[]'::json) AS election_ids,
-    COALESCE(( SELECT json_agg(json_build_object('electionId', pe.election_id, 'position', COALESCE(pe."position", p."position"), 'slogan', COALESCE(pe.slogan, p.slogan), 'electionType', COALESCE(pe.election_type, p.election_type), 'regionId', pe.region_id, 'region', COALESCE(per.region, r.region, p.region), 'subRegion',
-                CASE
-                    WHEN (COALESCE(pe.election_type, p.election_type) = ANY (ARRAY['總統副總統'::text, '縣市長'::text, '縣市議員'::text, '立法委員'::text])) THEN per.sub_region
-                    ELSE COALESCE(per.sub_region, r.sub_region, p.sub_region)
-                END, 'village',
-                CASE
-                    WHEN (COALESCE(pe.election_type, p.election_type) = ANY (ARRAY['總統副總統'::text, '縣市長'::text, '縣市議員'::text, '立法委員'::text])) THEN per.village
-                    ELSE COALESCE(per.village, r.village, p.village)
-                END, 'sourceNote', pe.source_note, 'candNo', pe.cand_no, 'candidacyStatus', pe.candidacy_status, 'withdrawnAfterFiling', pe.withdrawn_after_filing, 'electionDate', pee.election_date, 'pledgeCount', pe.pledge_count, 'policyCount', pe.policy_count)) AS json_agg
-           FROM ((politician_elections pe
-             LEFT JOIN regions per ON ((pe.region_id = per.id)))
-             LEFT JOIN elections pee ON ((pee.id = pe.election_id)))
-          WHERE (pe.politician_id = p.id)), '[]'::json) AS elections,
-    p.merged_into,
-    COALESCE(( SELECT json_agg(json_build_object('electionId', o.election_id, 'electionType', o.election_type, 'region', COALESCE(orr.region, p.region), 'subRegion', COALESCE(orr.sub_region, p.sub_region), 'village', COALESCE(orr.village, p.village), 'termEnd', o.scheduled_end_date, 'electionDate', oe.election_date) ORDER BY oe.election_date DESC, o.election_id DESC) AS json_agg
-           FROM ((politician_offices o
-             LEFT JOIN regions orr ON ((orr.id = o.region_id)))
-             LEFT JOIN elections oe ON ((oe.id = o.election_id)))
-          WHERE ((o.politician_id = p.id) AND (o.end_date IS NULL) AND (o.start_date <= CURRENT_DATE))), '[]'::json) AS offices,
-    -- 疑似同人標記：輸出時排除已解決（politician_pair_resolutions 已有結論）與已合併（merged_into 不為空）的 id；空了就是 NULL
-    NULLIF(ARRAY(SELECT x FROM unnest(p.possible_duplicate_of) AS x
-                  WHERE NOT EXISTS (SELECT 1 FROM politicians o WHERE o.id = x AND o.merged_into IS NOT NULL)
-                    AND NOT EXISTS (SELECT 1 FROM politician_pair_resolutions pr WHERE pr.pair_key = politician_pair_key(p.id, x))), '{}'::UUID[]) AS possible_duplicate_of
-   FROM (politicians p
-     LEFT JOIN regions r ON ((p.region_id = r.id)));
--- CREATE OR REPLACE VIEW 會把 reloptions 清掉，要重設
-ALTER VIEW politicians_with_elections SET (security_invoker = on);
-
-NOTIFY pgrst, 'reload schema';

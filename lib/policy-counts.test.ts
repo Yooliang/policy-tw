@@ -158,8 +158,9 @@ Deno.test("預渲染：選舉頁三種切片只帶人物（數字在參選列上
 
 Deno.test("migration：人物視圖的 elections[] 帶 pledgeCount／policyCount，刷新函式同時寫兩處", () => {
   const sql = read("../supabase/migrations/20261129040000_policy_counts_on_participation.sql");
-  assert(sql.includes("'pledgeCount', pe.pledge_count, 'policyCount', pe.policy_count"));
-  assert(sql.includes("ALTER VIEW politicians_with_elections SET (security_invoker = on)"));
+  const view = read("../supabase/migrations/20261129050000_politicians_with_elections_counts.sql");
+  assert(view.includes("'pledgeCount', pe.pledge_count, 'policyCount', pe.policy_count"));
+  assert(view.includes("ALTER VIEW politicians_with_elections SET (security_invoker = on)"));
   assert(sql.includes("UPDATE politician_elections pe"));
   // 舊的對照視圖與快取表仍在（預渲染對帳與其他讀者）
   const old = read("../supabase/migrations/20261118120000_politician_election_policy_counts.sql");
