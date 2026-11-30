@@ -252,7 +252,7 @@ anon key 是刻意公開的；`scripts/scan-secrets.ts` 只擋 service role 等�
 
 ## Key Conventions
 
-- **`/tracking` 按縣市載入（2026-11-19）**：進頁不再載整份政見。`loadPoliciesByRegion(region)`（`composables/useSupabase.ts`）只載該縣市「會列出的」政見（`policies_by_region?region=eq.<縣市>&listed=eq.true`）與該縣市的人物，併進全域清單；`'All'`＝全台 listed 列、id 切 16 段並行（`lib/keyset-segments.ts`，`fetchAllRows` 的 `parallel` 選項，整份載入 `ensurePolicies` 也用）；已載範圍記在 `policyRegionsLoaded`，`isPolicyRegionLoaded()` 判斷載完沒（整份載完＝任何範圍都算）；`policiesComplete` 仍只代表「整份載完」，部分載入不動它。視圖還沒建的空窗退回整份載入。左欄「地區／分類」兩列開主區方塊格（`components/RegionCategoryPicker.vue`、`composables/useDeskFilterPanel.ts`），數字讀 `ensurePolicyRegionCounts()`。
+- **`/tracking` 按縣市載入（2026-11-19）**：進頁不再載整份政見。`loadPoliciesByRegion(region)`（`composables/useSupabase.ts`）只載該縣市「會列出的」政見（`policies_by_region?region=eq.<縣市>&listed=eq.true`）與該縣市的人物，併進全域清單；`'All'`＝全台 listed 列、id 切 16 段並行，**人物改成政見載完後只撈這批政見的提出者**（`loadPoliticiansOfPolicies`：RPC `politicians_with_policies_by_ids`，每 500 個 id 一段並行，migration `20261130090000`，2026-11-30；以前載全部有政見的人 14,600 人／19.7 MB，現在約 1,090 人／1.85 MB；函式不存在退回整批；回滾 `DROP FUNCTION politicians_with_policies_by_ids(uuid[])`）（`lib/keyset-segments.ts`，`fetchAllRows` 的 `parallel` 選項，整份載入 `ensurePolicies` 也用）；已載範圍記在 `policyRegionsLoaded`，`isPolicyRegionLoaded()` 判斷載完沒（整份載完＝任何範圍都算）；`policiesComplete` 仍只代表「整份載完」，部分載入不動它。視圖還沒建的空窗退回整份載入。左欄「地區／分類」兩列開主區方塊格（`components/RegionCategoryPicker.vue`、`composables/useDeskFilterPanel.ts`），數字讀 `ensurePolicyRegionCounts()`。
 - 所有頁面透過 `useSupabase()` 取資料；重資料一律 `ensure*()` 按需載入，不要在 `fetchAll` 裡加東西
 - `ElectionPage.vue` 用 `<KeepAlive>` 保住篩選狀態
 - 只能在瀏覽器跑的東西（`vue3-apexcharts`、倒數天數、`window`/`localStorage`）放 `<ClientOnly>` 或 `onMounted`，否則預渲染會炸
