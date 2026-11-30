@@ -2,7 +2,8 @@
 // 用法：node scripts/build-politicians-bundle.mjs <輸出檔路徑>
 // 環境變數：VITE_SUPABASE_URL、VITE_SUPABASE_ANON_KEY（與其他預產 workflow 同一組，不需新金鑰）
 // 資料不足（空、太少、不是陣列、缺 id）就以非 0 結束碼失敗，不產出檔案，線上舊檔因此維持原樣。
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 const MIN_COUNT = 1000 // 與 lib/politicians-bundle.ts 的 BUNDLE_MIN_COUNT 一致
 const out = process.argv[2]
@@ -42,5 +43,7 @@ if (!Array.isArray(data) || data.length < MIN_COUNT || data.some((p) => !p || ty
 }
 
 const body = JSON.stringify({ generated_at: new Date().toISOString(), count: data.length, data })
+// CI 的乾淨 checkout 沒有輸出資料夾（2026-11-30 第一次上線就因此失敗）
+mkdirSync(dirname(out), { recursive: true })
 writeFileSync(out, body)
 console.log(`寫出 ${out}：${data.length} 人，${(body.length / 1048576).toFixed(1)} MB`)
