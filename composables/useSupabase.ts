@@ -780,7 +780,7 @@ function mergePoliticians(rows: RawPolitician[]): void {
 
 // ── 選舉頁按人物載入政見 ──────────────────────────────────────────────────────────────
 // 選舉頁的承諾／PK 檢視只用畫面上那批候選人的政見；整份政見 66,029 筆、約 67 頁各自重算，資料庫約 9.9 秒、傳輸約 18 MB。
-// 改成依人物 id 清單撈（RPC policies_with_logs_by_politicians，migration 20261130140000，一次最多 200 人、回單一 json）。
+// 改成依人物 id 清單撈（RPC policies_with_logs_by_politicians，migration 20261130162000，一次最多 200 人、回單一 json）。
 /** 名下政見已經載進全域清單的人物 id（整份清單載完時不看這個，見 arePoliciesLoadedFor） */
 const policyOwnersLoaded = ref<ReadonlySet<string>>(new Set())
 const policyOwnersInflight = new Set<string>()
