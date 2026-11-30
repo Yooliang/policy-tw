@@ -42,7 +42,7 @@ import { isPostElectionStage, stageOfPolicy, taipeiToday } from '../lib/policy-s
 import { isPledge } from '../lib/pledge-origin'
 import { candidacyCrumbs } from '../lib/election-breadcrumbs'
 import { candidacyBadge, candidacyNote, officeTitles, pastTermItems } from '../lib/politician-office'
-import { focusChips, focusFallbackNotice, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus, keepInFocus, otherTermSummaries, resolveFocusId } from '../lib/politician-focus'
+import { focusChips, focusFallbackNotice, focusTitle, isExplicitFocus, keepInFocus, resolveFocusId } from '../lib/politician-focus'
 import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
@@ -251,11 +251,13 @@ const focusParam = computed(() => (FOCUS_ON && focusMounted.value ? route.query.
 const focusId = computed<number | null>(() => (FOCUS_ON && focusMounted.value ? resolveFocusId(focusParam.value, focusRecords.value, focusOffices.value) : null))
 const focusRecord = computed(() => (focusId.value === null ? undefined : focusRecords.value.find((r) => r.electionId === focusId.value)))
 const focusElections = computed(() => regularElections.value.map((e) => ({ electionId: e.id, electionDate: e.electionDate })))
-const focusBar = computed(() => (focusId.value === null ? [] : focusChips(focusRecords.value, focusOffices.value, focusId.value, focusElections.value)))
+// 屆別標籤寫「任內」還是「當選」看台北今天到了任期開始日沒；只在瀏覽器端掛載後才畫，today 掛載時重取
+const focusClock = computed(() => ({ today: today.value, offices: focusOffices.value }))
+const focusBar = computed(() => (focusId.value === null ? [] : focusChips(focusRecords.value, focusOffices.value, focusId.value, focusElections.value, today.value)))
 // 網址指定的那一屆沒參選／已退選：退回現職那一屆，並在切換列下說明
-const focusNotice = computed(() => (focusId.value === null ? '' : focusFallbackNotice(focusParam.value, focusRecords.value, focusElections.value, focusId.value)))
+const focusNotice = computed(() => (focusId.value === null ? '' : focusFallbackNotice(focusParam.value, focusRecords.value, focusElections.value, focusId.value, focusClock.value)))
 // 標題帶屆別只在網址明確指定那一屆時（預設那一屆維持現行標題）
-const focusHeadLabel = computed(() => (focusId.value !== null && isExplicitFocus(focusParam.value, focusRecords.value) && focusRecord.value ? focusLabel(focusRecord.value) : ''))
+const focusHeadTitle = computed(() => (politician.value && focusId.value !== null && isExplicitFocus(focusParam.value, focusRecords.value) && focusRecord.value ? focusTitle(politician.value.name, focusRecord.value, focusClock.value) : ''))
 function pickFocus(param: string | undefined): void {
   const query = { ...route.query }
   if (param) query.election = param
@@ -263,10 +265,6 @@ function pickFocus(param: string | undefined): void {
   void router.replace({ query, hash: route.hash })
 }
 const personPolicies = computed(() => keepInFocus(allPersonPolicies.value, focusId.value))
-// 其他屆的政見／承諾收成一行：「另有 2026 競選承諾 3 條」，展開才列標題
-const foldedPolicies = computed(() => foldedFromFocus(allPersonPolicies.value, focusId.value))
-const otherTerms = computed(() => otherTermSummaries(foldedPolicies.value, focusId.value, focusRecords.value))
-const otherTermOpen = ref<Record<number, boolean>>({})
 const shownElections = computed(() => (focusId.value === null ? focusRecords.value : focusRecords.value.filter((e) => e.electionId === focusId.value)))
 const hiddenElectionCount = computed(() => focusRecords.value.length - shownElections.value.length)
 const isPolicyOf = (p: Policy) => isPostElectionStage(stageOfPolicy(p, politician.value, (id) => getElectionById(id)?.electionDate, today.value))
@@ -534,7 +532,7 @@ usePageHead({
   // position 是最近一筆參選紀錄，落選的人也會有，拿來當標題等於對外宣稱他是現任（2026-10-04）
   // 有號次就帶「（2 號）」：選前「某某 號次」是高搜尋量的詞（#460）
   // 這一屆有在選（還沒投票、沒退選）：標題寫「2026 新竹縣長候選人政見」，不再只寫現職（2026-11-16 流量體檢，lib/person-head.ts）
-  title: () => politician.value ? (focusHeadLabel.value ? focusTitle(politician.value.name, focusRecord.value) : personHeadTitle(headInput.value)) : undefined,
+  title: () => politician.value ? (focusHeadTitle.value || personHeadTitle(headInput.value)) : undefined,
   description: () => politician.value
     ? personHeadDescription({
         ...headInput.value,
@@ -647,7 +645,7 @@ usePageHead({
       <div class="text-left group/sw" ref="swipeEl" data-testid="swipe-area">
         <div>
           <!-- 四個分頁在手機上會被擠成直排（2026-09-20 截圖）：手機不放數字與圖示、縮內距，標籤用短字（承諾／政見／基本資料／候選人，維護者 2026-09-30 的四字限制現在是兩字），390px 寬一排放得下 -->
-          <!-- 看哪一屆：切換列只換網址參數、不重載；其他屆的政見收成一行可展開（開關 VITE_POLITICIAN_FOCUS 關著時整塊不出） -->
+          <!-- 看哪一屆：切換列只換網址參數、不重載；其他屆的內容點那一屆才看，不另列清單（開關 VITE_POLITICIAN_FOCUS 關著時整塊不出） -->
           <div v-if="focusBar.length" class="mb-5" data-testid="focus-bar">
             <div class="flex flex-wrap items-center gap-2" role="group" aria-label="選擇屆別">
               <button
@@ -661,14 +659,6 @@ usePageHead({
               >{{ chip.label }}<span v-if="chip.current" class="ml-1 text-xs font-medium opacity-80">現職</span></button>
             </div>
             <p v-if="focusNotice" class="mt-2 text-sm text-amber-700" data-testid="focus-notice">{{ focusNotice }}</p>
-            <ul v-if="otherTerms.length" class="mt-3 space-y-1.5 text-sm text-slate-600" data-testid="focus-other-terms">
-              <li v-for="o in otherTerms" :key="o.electionId">
-                <button type="button" class="font-medium text-violet-700 hover:underline" :aria-expanded="!!otherTermOpen[o.electionId]" @click="otherTermOpen = { ...otherTermOpen, [o.electionId]: !otherTermOpen[o.electionId] }">{{ o.text }}（{{ otherTermOpen[o.electionId] ? '收起' : '展開' }}）</button>
-                <ul v-if="otherTermOpen[o.electionId]" class="mt-1.5 ml-4 space-y-1 list-disc text-slate-700">
-                  <li v-for="p in foldedPolicies.filter((x) => x.electionId === o.electionId)" :key="p.id"><router-link :to="`/policy/${p.id}`" class="hover:underline">{{ p.title }}</router-link></li>
-                </ul>
-              </li>
-            </ul>
           </div>
           <div data-chrome-follow class="flex border-b border-slate-200 mb-6 overflow-x-auto max-md:sticky max-md:top-14 max-md:z-30 max-md:-mx-4 max-md:px-4 max-md:bg-slate-50">
             <button @click="activeTab = 'campaign'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'campaign' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
