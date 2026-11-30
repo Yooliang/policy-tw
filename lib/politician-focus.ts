@@ -2,11 +2,12 @@
  * 人物頁「現在看的是哪一屆」（網址參數 ?election=<election_id>）。
  *
  * 一個人常同時有 2022 任內的政見、2026 的競選承諾、現職與經歷，混在同一頁看不出主角是哪一屆。
- * 這裡只放純函式：焦點怎麼決定、切換列的字、其他屆收成一行的字、帶參數的連結與標題。
+ * 這裡只放純函式：焦點怎麼決定、切換列的字、帶參數的連結與標題。
  * 頁面（pages/PoliticianProfile.vue）、選舉頁人物卡與測試共用；建置變數 VITE_POLITICIAN_FOCUS=on 才啟用，
  * 關著時頁面與連結都跟沒有這支檔案時完全一樣。
  */
 import { newerFirst } from './election-route'
+import { isTermUnderway } from './fulfillment-gate.ts'
 
 /** 建置變數 VITE_POLITICIAN_FOCUS 是否為 on（其他值、沒設一律關） */
 export function focusEnabled(flag: unknown): boolean {
@@ -18,11 +19,20 @@ export interface FocusRecord {
   electionId: number
   electionDate?: string | null
   candidacyStatus?: string | null
+  /** 選舉別決定任期哪一天開始（地方公職、立委、總統不同天）；沒給就看 position */
+  electionType?: string | null
+  position?: string | null
 }
 
 export interface FocusOffice {
   electionId: number
   electionDate?: string | null
+}
+
+/** 判斷「任期開始了沒」要的兩樣東西：台北今天（YYYY-MM-DD，不給就現在）與本人現任公職 */
+export interface FocusClock {
+  today?: string
+  offices?: readonly FocusOffice[]
 }
 
 /** 退選的那一屆沒有可看的內容，不能當焦點（切換列灰掉、不可點） */
@@ -67,14 +77,21 @@ export function isExplicitFocus(param: unknown, records: readonly FocusRecord[])
 const yearOf = (r: { electionId: number; electionDate?: string | null }): string =>
   r.electionDate?.slice(0, 4) ?? (r.electionId >= 1900 ? String(r.electionId) : '')
 
-/** 那一屆是任內（當選過）還是競選（其餘） */
-export function termKind(rec: Pick<FocusRecord, 'candidacyStatus'>): '任內' | '競選' {
-  return rec.candidacyStatus === 'elected' ? '任內' : '競選'
+/** 那一屆是任內（當選而且任期開始了）、當選（還沒就任）還是競選（其餘） */
+export function termKind(rec: FocusRecord, clock: FocusClock = {}): '任內' | '當選' | '競選' {
+  if (rec.candidacyStatus !== 'elected') return '競選'
+  const started = isTermUnderway({
+    electionDate: rec.electionDate ?? yearOf(rec),
+    electionType: rec.electionType ?? rec.position,
+    candidacyStatus: rec.candidacyStatus,
+    hasCurrentOfficeForElection: !!clock.offices?.some((o) => o.electionId === rec.electionId),
+  }, clock.today)
+  return started ? '任內' : '當選'
 }
 
-/** 一屆的短標籤：「2022 任內」「2026 競選」；沒有年份就只剩「任內」「競選」 */
-export function focusLabel(rec: FocusRecord): string {
-  return [yearOf(rec), termKind(rec)].filter(Boolean).join(' ')
+/** 一屆的短標籤：「2022 任內」「2026 當選」「2026 競選」；沒有年份就只剩後半 */
+export function focusLabel(rec: FocusRecord, clock: FocusClock = {}): string {
+  return [yearOf(rec), termKind(rec, clock)].filter(Boolean).join(' ')
 }
 
 export interface FocusChip {
@@ -118,6 +135,7 @@ export function focusChips(
   offices: readonly FocusOffice[],
   focusId: number | null,
   elections: readonly FocusElection[] = [],
+  today?: string,
 ): FocusChip[] {
   const seen = new Set<number>()
   const uniq = records.filter((r) => (seen.has(r.electionId) ? false : (seen.add(r.electionId), true)))
@@ -132,7 +150,7 @@ export function focusChips(
     const el = elections.find((e) => e.electionId === r.electionId) ?? r
     return {
       electionId: r.electionId,
-      label: off ? absentLabel(el, r) : focusLabel(r),
+      label: off ? absentLabel(el, r) : focusLabel(r, { today, offices }),
       active: !off && r.electionId === focusId,
       current: !off && hasOpen && r.electionId === def,
       param: off || r.electionId === def ? undefined : String(r.electionId),
@@ -157,6 +175,7 @@ export function focusFallbackNotice(
   records: readonly FocusRecord[],
   elections: readonly FocusElection[],
   focusId: number | null,
+  clock: FocusClock = {},
 ): string {
   const want = parseElectionParam(param)
   if (want === null || isExplicitFocus(param, records)) return ''
@@ -164,38 +183,7 @@ export function focusFallbackNotice(
   const el = elections.find((e) => e.electionId === want) ?? rec
   const now = focusId === null ? undefined : records.find((r) => r.electionId === focusId)
   const what = el ? absentLabel(el, rec) : '沒有這一屆的參選紀錄'
-  return now ? `${what}，改顯示 ${focusLabel(now)}` : what
-}
-
-export interface OtherTermSummary {
-  electionId: number
-  count: number
-  /** 「另有 2026 競選承諾 3 條」 */
-  text: string
-}
-
-/**
- * 其他屆的政見／承諾收成一行：只收有標屆別、且不是焦點那一屆的；沒標屆別的不收（留在主列，不藏資料）。
- * 任內那一屆講「政見」，競選那一屆講「承諾」。新的屆別在前。
- */
-export function otherTermSummaries(
-  policies: readonly { electionId?: number | null }[],
-  focusId: number | null,
-  records: readonly FocusRecord[],
-): OtherTermSummary[] {
-  const counts = new Map<number, number>()
-  for (const p of policies) {
-    if (p.electionId == null || p.electionId === focusId) continue
-    counts.set(p.electionId, (counts.get(p.electionId) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-    .map(([id, count]) => {
-      const rec = records.find((r) => r.electionId === id) ?? { electionId: id }
-      const kind = termKind(rec)
-      return { rec, id, count, text: `另有 ${[yearOf(rec), kind].filter(Boolean).join(' ')}${kind === '任內' ? '政見' : '承諾'} ${count} 條` }
-    })
-    .sort((a, b) => byNewest(a.rec, b.rec))
-    .map(({ id, count, text }) => ({ electionId: id, count, text }))
+  return now ? `${what}，改顯示 ${focusLabel(now, clock)}` : what
 }
 
 /** 該屆（含沒標屆別的舊資料）要留在主列的政見：焦點屆與沒標屆別的 */
@@ -204,15 +192,9 @@ export function keepInFocus<T extends { electionId?: number | null }>(policies: 
   return policies.filter((p) => p.electionId == null || p.electionId === focusId)
 }
 
-/** 被收起來的其他屆政見（keepInFocus 的補集） */
-export function foldedFromFocus<T extends { electionId?: number | null }>(policies: readonly T[], focusId: number | null): T[] {
-  if (focusId === null) return []
-  return policies.filter((p) => p.electionId != null && p.electionId !== focusId)
-}
-
 /** 帶參數的標題（不含站名）：「某某（2022 任內）」 */
-export function focusTitle(name: string, rec: FocusRecord | undefined): string {
-  return rec ? `${name}（${focusLabel(rec)}）` : name
+export function focusTitle(name: string, rec: FocusRecord | undefined, clock: FocusClock = {}): string {
+  return rec ? `${name}（${focusLabel(rec, clock)}）` : name
 }
 
 /** 站內人物連結：開關開著且知道是哪一屆才帶 ?election=；其餘（搜尋、分享、開關關著）一律維持原網址 */

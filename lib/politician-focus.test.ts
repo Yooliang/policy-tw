@@ -1,11 +1,12 @@
 /**
- * 人物頁依屆別切換焦點（?election=）：參數有效／無效／不帶、切換列的字、其他屆收成一行、連結與標題。
+ * 人物頁依屆別切換焦點（?election=）：參數有效／無效／不帶、切換列的字（就任前寫「當選」）、主列過濾、連結與標題。
  */
 import { assertEquals } from "jsr:@std/assert@1";
 import {
-  defaultFocusId, focusChips, focusEnabled, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus,
-  keepInFocus, otherTermSummaries, focusFallbackNotice, parseElectionParam, politicianLink, resolveFocusId,
+  defaultFocusId, focusChips, focusEnabled, focusLabel, focusTitle, isExplicitFocus,
+  keepInFocus, focusFallbackNotice, parseElectionParam, politicianLink, resolveFocusId,
 } from "./politician-focus.ts";
+import { taipeiToday } from "./policy-stage.ts";
 
 // 2022 當選（現任）、2026 參選
 const records = [
@@ -64,21 +65,52 @@ Deno.test("切換列：只有一屆不出；沒有任期時最近一屆是預設
   assertEquals(chips.map((c) => c.param), ["2022", undefined]);
 });
 
-Deno.test("其他屆摘要：只收有標屆別且不是焦點的；任內講政見、競選講承諾；沒標屆別的不收", () => {
-  const ps = [
-    { electionId: 2026 }, { electionId: 2026 }, { electionId: 2022 }, { electionId: null }, {},
-  ];
-  assertEquals(otherTermSummaries(ps, 2022, records), [{ electionId: 2026, count: 2, text: "另有 2026 競選承諾 2 條" }]);
-  assertEquals(otherTermSummaries(ps, 2026, records), [{ electionId: 2022, count: 1, text: "另有 2022 任內政見 1 條" }]);
-  assertEquals(otherTermSummaries([], 2022, records), []);
+// 2026 當選、任期 12-25 才開始（今天 12-01 的情形）
+const won2026 = [records[0], { electionId: 2026, electionDate: "2026-11-28", candidacyStatus: "elected", electionType: "縣市長" }];
+
+Deno.test("當選但任期還沒開始：寫「當選」；就任前一天還是、當天起寫「任內」", () => {
+  assertEquals(focusLabel(won2026[1], { today: "2026-12-01" }), "2026 當選");
+  assertEquals(focusLabel(won2026[1], { today: "2026-12-24" }), "2026 當選");
+  assertEquals(focusLabel(won2026[1], { today: "2026-12-25" }), "2026 任內");
+  assertEquals(focusLabel(won2026[0], { today: "2026-12-01" }), "2022 任內");
 });
 
-Deno.test("主列與收起的互補；沒有焦點時全留", () => {
+Deno.test("跨日看台北時間：UTC 12-24 16:00 起就是就任日", () => {
+  assertEquals(focusLabel(won2026[1], { today: taipeiToday(new Date("2026-12-24T15:59:59Z")) }), "2026 當選");
+  assertEquals(focusLabel(won2026[1], { today: taipeiToday(new Date("2026-12-24T16:00:00Z")) }), "2026 任內");
+});
+
+Deno.test("任期開始日看選舉別：立委 2/1、總統 5/20；沒有投票日用年份屆別 id 推", () => {
+  const legislator = { electionId: 2024, electionDate: "2024-01-13", candidacyStatus: "elected", electionType: "立法委員" };
+  assertEquals(focusLabel(legislator, { today: "2024-01-31" }), "2024 當選");
+  assertEquals(focusLabel(legislator, { today: "2024-02-01" }), "2024 任內");
+  const president = { electionId: 2024, electionDate: "2024-01-13", candidacyStatus: "elected", position: "總統副總統" };
+  assertEquals(focusLabel(president, { today: "2024-05-19" }), "2024 當選");
+  assertEquals(focusLabel(president, { today: "2024-05-20" }), "2024 任內");
+  assertEquals(focusLabel({ electionId: 2022, candidacyStatus: "elected" }, { today: "2026-12-01" }), "2022 任內");
+});
+
+Deno.test("本人現任公職裡已有那一屆（補選當選即就任）：寫「任內」", () => {
+  const byElection = { electionId: 7, electionDate: "2026-03-01", candidacyStatus: "elected", electionType: "鄉鎮市長" };
+  assertEquals(focusLabel(byElection, { today: "2026-12-01" }), "2026 當選");
+  assertEquals(focusLabel(byElection, { today: "2026-12-01", offices: [{ electionId: 7 }] }), "2026 任內");
+});
+
+Deno.test("切換列、提示、標題同一套：就任前寫「當選」、就任當天翻成「任內」", () => {
+  assertEquals(focusChips(won2026, offices, 2022, [], "2026-12-24").map((c) => c.label), ["2022 任內", "2026 當選"]);
+  assertEquals(focusChips(won2026, offices, 2022, [], "2026-12-25").map((c) => c.label), ["2022 任內", "2026 任內"]);
+  assertEquals(focusTitle("王小明", won2026[1], { today: "2026-12-24" }), "王小明（2026 當選）");
+  assertEquals(focusTitle("王小明", won2026[1], { today: "2026-12-25" }), "王小明（2026 任內）");
+  assertEquals(
+    focusFallbackNotice("2018", [won2026[1]], [{ electionId: 2018, electionDate: "2018-11-24" }], 2026, { today: "2026-12-01" }),
+    "2018 未參選，改顯示 2026 當選",
+  );
+});
+
+Deno.test("主列只留焦點屆與沒標屆別的；沒有焦點時全留", () => {
   const ps = [{ id: "a", electionId: 2022 }, { id: "b", electionId: 2026 }, { id: "c", electionId: null }];
   assertEquals(keepInFocus(ps, 2022).map((p) => p.id), ["a", "c"]);
-  assertEquals(foldedFromFocus(ps, 2022).map((p) => p.id), ["b"]);
   assertEquals(keepInFocus(ps, null).length, 3);
-  assertEquals(foldedFromFocus(ps, null), []);
 });
 
 Deno.test("標題與連結", () => {
