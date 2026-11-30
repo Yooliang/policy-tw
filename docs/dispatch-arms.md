@@ -129,6 +129,8 @@ priority_days = 屆基準 ＋ 層級 ＋ 種類 ＋ 流量提層（＋ 需求疊
 | `legacy_audit`、`profile_detail_gap`、`party_info_missing`、`policy_validity`、`district_seats_missing` | 量少的雜項臂（`legacy_audit` 為舊資料稽核） |
 
 > **事件化（live）狀態（2026-11-30）**：上表的 `profile_gap`、`policy_missing`、`policy_validity`（政見沒主要出處）、`policy_election_missing` 四支（臂名 `raw:profile_gap` 等）已切 live（`20261130105000_live_arms_batch1_candidate_basics.sql`，守門 `live-arms-batch1.test.ts`）：總表讀常駐缺口表，事件（人物、當屆參選紀錄、政見、主要出處、縣市名、屆別、規則 `mayor_policies`）入列後由 drain 按鍵重算，投票日隔天由既有日期翻轉排程補整臂事件；`contribution_auto_tasks_raw()` 的這四段在模式是 live 時整段不跑（`[LIVE-GUARD]`）。改這四段的條件時，整表版 `dispatch_gap_full_raw_*` 與按鍵版 `dispatch_gap_recompute_raw_*` 要一起改，並同步 raw 本體。回滾：`dispatch_gap_set_mode('raw:<臂>', 'shadow')`。
+
+> **事件化（live）第三批（2026-11-30）**：`deadline_due`（達成期限已過沒追蹤）、`policy_elements`（當選者政見缺要素）、`regional_stats_missing`（地方統計缺漏）、`withdrawn_filing`（退選前有無登記）、`career_sources`（學經歷沒出處）五支切 live（`20261130210000_live_arms_batch3.sql`，守門 `live-arms-batch3.test.ts`）。鍵都是 task_id：政見、行政區代碼、參選紀錄、人物。事件來源擴充 `dispatch_gap_on_change_cb()`：政見與政見要素、追蹤紀錄、人物、參選紀錄、縣市名、選舉（投票日、公報）、官方名冊來源、地方統計與行政區、學經歷與其出處、五種相關的等票交件、規則 params；投票日、公報上架日、達成期限日前後由既有日期翻轉排程補事件。回滾：`dispatch_gap_set_mode('<臂>', 'shadow')`。
 >
 > 第 2.3 節臂名表是依 2026-11-07 佇列內容與臂的命名整理，「是什麼」欄為意譯；確切欄位語意以 `contribution_auto_tasks_arms()` 與 `public/skill-types.md` 為準（未逐臂查證）。
 >
