@@ -66,7 +66,16 @@ Deno.test("任務附這種任務的做法＋可能收尾的型別；驗證附被
 
 Deno.test("每一種任務型別都附得到至少一段（other 例外：收尾型別不定）", () => {
   for (const t of TASK_TYPES) {
-    if (t === "other" || t === "adjudicate") continue;
+    if (t === "other") continue;
     assert(typeSpecForTask(t) !== null, `${t} 附不到任何段落`);
+  }
+});
+
+Deno.test("裁決任務與驗證裁決都附得到說明：講明 votes 正反兩邊都有、選項只有 uphold／reject", () => {
+  for (const spec of [typeSpecForTask("adjudicate"), typeSpecForVerify("adjudication")]) {
+    assert(spec !== null);
+    assertStringIncludes(spec, "正反兩邊都有");
+    assertStringIncludes(spec, "uphold");
+    assertStringIncludes(spec, "沒有「不確定」");
   }
 });

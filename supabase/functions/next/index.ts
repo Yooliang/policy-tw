@@ -3,6 +3,7 @@ import { PROTOCOL_URL, PROTOCOL_VERSION } from "../_shared/protocol.ts";
 import { loadElections, withElectionKey } from "../_shared/elections.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { largeFileFields } from "../_shared/bulletin-large-file.ts";
 import { ipHashOf } from "../_shared/contribute-handler.ts";
 import { fetchMyVotedAmong } from "../_shared/my-votes.ts";
 import { fetchAllRows } from "../_shared/fetch-all.ts";
@@ -527,11 +528,16 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
           };
         }
       }
+      // 大檔公報（>30MB）：票上標 large_file 與讀法；握著期限＝30 分鐘（同 LEASE_MINUTES，verify_dispatches 的握著窗口）
+      const verifyLarge = await largeFileFields(supabase, pick.source_urls);
       return json({
         ...base,
         kind: "verify",
+        lease_minutes: LEASE_MINUTES,
+        lease_expires_at: new Date(Date.now() + LEASE_MINUTES * 60 * 1000).toISOString(),
         ...(await tokenFor(`verify:${pick.id}`)),
         item: {
+          ...verifyLarge,
           current: verifyCurrent,
           contribution_id: pick.id,
           contribution_type: pick.contribution_type,
@@ -692,8 +698,10 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
         ...base,
         kind: "task",
         lease_minutes: LEASE_MINUTES,
+        lease_expires_at: leasedUntil,
         ...(await tokenFor(t.id)),
         item: {
+          ...(await largeFileFields(supabase, manualTarget.bulletin_urls)),
           task_id: t.id, task_type: t.task_type, source: t.source ?? "manual", suggested_by: t.suggested_by ?? null, target: withElectionKey(t.target, electionList), ...describeManualTask(t), hint_sources: t.hint_sources ?? [], reward: t.reward, suggested_contribution_type: SUGGESTED_TYPE[t.task_type] ?? null,
           current: shapeTaskCurrent(t.task_type, await fetchTaskContext(supabase, t.task_type, manualTarget), { task_id: t.id ?? null, target: manualTarget }),
           lookup: buildLookup(manualTarget),
@@ -736,9 +744,11 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
       ...base,
       kind: "task",
       lease_minutes: LEASE_MINUTES,
+      lease_expires_at: leasedUntil,
       ...(await tokenFor(t.task_id)),
       item: {
         ...t,
+        ...(await largeFileFields(supabase, autoTarget.bulletin_urls)),
         target: withElectionKey(t.target, await loadElections(supabase)),
         source: "auto",
         suggested_contribution_type: isBallotNumbersTask(t.task_type, autoTarget) ? "cand_numbers" : (SUGGESTED_TYPE[t.task_type] ?? null),
