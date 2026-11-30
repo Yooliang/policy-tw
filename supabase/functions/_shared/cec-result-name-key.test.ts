@@ -1,5 +1,5 @@
 /**
- * 中選會結果比對的姓名鍵（migration 20261201070000，2026-11-30）守門。
+ * 中選會結果比對的姓名鍵（migration 20261130215900，2026-11-30）守門。
  *
  * 起因：2026 開票後站上「張啟楷」對不到中選會「張啓楷」、「李光蘭」對不到「李光蘭 Coko'·Ufad」，兩位停在 filed。
  * PGlite 實跑（先載 20261019100000 的舊比對、再套新 migration，前後各看一次計畫）：
@@ -18,7 +18,7 @@ import { fnText, latestFn, migrationNames, mutate, readMig } from "./arms-pglite
 import { cecNameNorm } from "./cec-sync.ts";
 
 const BASE_MIG = "20261019100000_cec_results_auto_apply.sql";
-const MIG = "20261201070000_cec_result_name_key.sql";
+const MIG = "20261130215900_cec_result_name_key.sql";
 const INDEX = "cec_candidates_result_key_idx";
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const q = (s: string | null) => s === null ? "NULL" : `'${s.replaceAll("'", "''")}'`;
