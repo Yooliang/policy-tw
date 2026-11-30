@@ -535,6 +535,13 @@
 <!-- spec task: deadline_due -->
 **這種任務的 `current` 帶什麼**：`deadline_due` 給該政見＋`deadline`（原文寫的期限那一列）＋`elections`＋最近 5 筆追蹤紀錄。
 
+<!-- spec task: progress_year_check | contribution: policy_progress -->
+**查做了沒（`progress_year_check`）**：一件＝一條 2022 年當選者（先只有縣市長）的政見 × 一個年度（`target.progress_year`），拿縣市政府的官方文件核對有沒有提到進度。`current.candidate_pages` 是系統從該縣市該年度的官方文件挑出的最多 5 頁（`document_id`、`page_no`、`excerpt`），**只讀這幾頁**。用 `policy_progress` 交，一定帶 `policy_id`、`progress_year`、`verdict`、`note`（至少 10 字）：
+- `verdict: "has_progress"`：某一頁寫到這件事做了什麼。要帶 `document_id`、`page_no`、`quote`（那一頁裡**逐字**抄下的原句，去掉空白後 8～400 字，不改寫、不拼接；比對時忽略空白與換行），再填 `status`、`date`（`progress` 選填）。**`quote` 對不上那一頁的全文，整批 400 `quote_not_on_page`（不算被拒）；沒有原句就不能說有進度。**
+- `verdict: "no_public_progress"`：候選頁都沒提到。意思只是「這幾頁沒提到」，**不是沒做，不要推論跳票**；`note` 寫看了哪幾頁。不帶 `document_id`／`page_no`／`quote`，也不會改政見的狀態。
+- `verdict: "document_unreadable"`：候選頁打不開、空白或亂碼。不算沒做。
+一題交一筆；同一題重交會覆蓋前一筆判定。驗證者拿到同一批候選頁與你引用的那一頁全文（`claimed_page_text`）：原句不在那頁、那句話講的不是這條政見、不是這個縣市或這個年度，都投 disagree。
+
 <!-- spec task: lineage_candidate -->
 **這種任務的 `current` 帶什麼**：`lineage_candidate` 給 `policies`（這一格每條政見的標題、說明開頭、提出者、屆別、已歸入的脈絡）＋`existing_lineages`（同一層級同一地方已經有的脈絡）。
 
