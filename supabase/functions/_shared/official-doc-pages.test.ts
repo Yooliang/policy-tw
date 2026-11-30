@@ -220,7 +220,7 @@ Deno.test("上限數字：TS 與 migration 是同一組", () => {
   assert(MIG.includes(`length(page_text) <= ${MAX_PAGE_CHARS}`));
 });
 
-Deno.test("接線：config.toml 有登記、函式只驗 service role、migration 有 lock_timeout 與回滾", async () => {
+Deno.test("接線：config.toml 有登記、函式收 service role 與指定的 GitHub OIDC、migration 有 lock_timeout 與回滾", async () => {
   const cfg = await read("../../config.toml");
   const m = /\[functions\.official-doc-ingest\]([\s\S]*?)(?=\n\[|$)/.exec(cfg);
   assert(m, "config.toml 要有 [functions.official-doc-ingest]");
@@ -228,7 +228,9 @@ Deno.test("接線：config.toml 有登記、函式只驗 service role、migratio
   assert(m[1].includes('entrypoint = "./functions/official-doc-ingest/index.ts"'));
 
   const src = await read("../official-doc-ingest/index.ts");
-  assert(src.includes("verifyCaller(req.headers, { serviceRoleKey })"), "只收 service role bearer，不收 cron secret");
+  assert(src.includes("verifyIngestCaller(req.headers, { serviceRoleKey, getKey: githubKeys })"), "service role 或 GitHub OIDC，不收 cron secret");
+  assert(src.indexOf("verifyIngestCaller(") < src.indexOf("req.text()"), "先驗身分才讀 body");
+  assert(!src.includes("policy:"), "線上用模組內寫死的放行條件，不從外面帶");
   assert(!src.includes("checkCronSecret"));
   assert(src.includes('rpc("official_document_ingest"'));
   assert(!/setInterval|EventSource|cron\.schedule/.test(src), "沒有排程或輪詢");
