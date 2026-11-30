@@ -389,7 +389,7 @@ SELECT * FROM lease_outcomes_7d ORDER BY expired DESC LIMIT 30;
 - 例（2026-12 的選舉）：國政 `policy_missing` ＝ 7,200＋170＋15 天；市区町村 `avatar_missing` ＝ 7,200＋130＋10 天。
 - 舊的 `priority:<臂>` 規則秒數不再被讀；改值要改 `task_band_seconds` 家族函式的 migration。
 
-## 屆別不符臂 mismatch 的開題條件（2026-11-30 收緊，`20261130175000_mismatch_arm_tighten.sql`）
+## 屆別不符臂 mismatch 的開題條件（2026-11-30 收緊，`20261130195000_mismatch_arm_tighten.sql`）
 
 臂 mismatch（任務型別 `policy_election_mismatch`，task_id `auto:policy_election_mismatch:<政見 id>`）有五個來源，任一命中就開題：`by_date`（提出日期晚於投票日且當事人該屆沒當選）、`by_jev`（系統 AI 判斷把握 ≥0.8 覺得屆別比較像另一屆）、`by_future`（任內施政掛在還沒投票的選舉）、`by_no_candidacy`（競選承諾掛的那屆沒有參選紀錄）、`by_not_elected`（任內施政掛的那屆沒當選）。
 
