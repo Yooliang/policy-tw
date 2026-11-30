@@ -131,6 +131,8 @@ Deno.test("payload 形狀提到的欄位，schema 裡要真的有（拼錯的欄
     "policy_id", "source_url",
     // 脈絡現況（policy-ops#201）：phase 的值 in_progress，不是欄位名
     "in_progress",
+    // 查做了沒（2026-11-30）：verdict 的三個值與任務型別名，不是欄位名
+    "has_progress", "no_public_progress", "document_unreadable", "progress_year_check",
   ]);
   for (const [type, shape] of Object.entries(PAYLOAD_SHAPE)) {
     const known = all[type];

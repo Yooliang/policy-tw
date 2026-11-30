@@ -406,11 +406,11 @@ REVOKE ALL ON FUNCTION dispatch_gap_recompute_policy_elements(TEXT[]) FROM PUBLI
 REVOKE ALL ON FUNCTION dispatch_gap_recompute_regional_stats_missing(TEXT[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION dispatch_gap_recompute_withdrawn_filing(TEXT[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION dispatch_gap_recompute_career_sources(TEXT[]) FROM PUBLIC, anon, authenticated;
-COMMENT ON FUNCTION dispatch_gap_recompute_deadline_due(TEXT[]) IS '20261130210000：deadline_due 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_deadline_due()、只多一行 [KEY] 鍵過濾。';
-COMMENT ON FUNCTION dispatch_gap_recompute_policy_elements(TEXT[]) IS '20261130210000：policy_elements 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_policy_elements()、只多一行 [KEY] 鍵過濾。';
-COMMENT ON FUNCTION dispatch_gap_recompute_regional_stats_missing(TEXT[]) IS '20261130210000：regional_stats_missing 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_regional_stats_missing()、只多一行 [KEY] 鍵過濾。';
-COMMENT ON FUNCTION dispatch_gap_recompute_withdrawn_filing(TEXT[]) IS '20261130210000：withdrawn_filing 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_withdrawn_filing()、只多一行 [KEY] 鍵過濾。';
-COMMENT ON FUNCTION dispatch_gap_recompute_career_sources(TEXT[]) IS '20261130210000：career_sources 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_career_sources()、只多一行 [KEY] 鍵過濾。';
+COMMENT ON FUNCTION dispatch_gap_recompute_deadline_due(TEXT[]) IS '20261130215500：deadline_due 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_deadline_due()、只多一行 [KEY] 鍵過濾。';
+COMMENT ON FUNCTION dispatch_gap_recompute_policy_elements(TEXT[]) IS '20261130215500：policy_elements 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_policy_elements()、只多一行 [KEY] 鍵過濾。';
+COMMENT ON FUNCTION dispatch_gap_recompute_regional_stats_missing(TEXT[]) IS '20261130215500：regional_stats_missing 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_regional_stats_missing()、只多一行 [KEY] 鍵過濾。';
+COMMENT ON FUNCTION dispatch_gap_recompute_withdrawn_filing(TEXT[]) IS '20261130215500：withdrawn_filing 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_withdrawn_filing()、只多一行 [KEY] 鍵過濾。';
+COMMENT ON FUNCTION dispatch_gap_recompute_career_sources(TEXT[]) IS '20261130215500：career_sources 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_career_sources()、只多一行 [KEY] 鍵過濾。';
 
 -- ------------------------------------------------------------
 -- 3. 觸發器函式 dispatch_gap_on_change_cb()：以 20261130190000 版為底（第一批加第二批），擴充五支新臂的來源（不另建函式）
@@ -722,7 +722,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION dispatch_gap_on_change_cb() IS '20261130210000：候選人基本檢查四支（第一批）加達成期限已過、政見缺要素、地方統計缺漏、退選前有無登記、學經歷沒出處（第三批）的事件入列函式；鍵＝task_id。觸發器名稱 trg_dispatch_gap_cb_*。';
+COMMENT ON FUNCTION dispatch_gap_on_change_cb() IS '20261130215500：候選人基本檢查四支（第一批）加達成期限已過、政見缺要素、地方統計缺漏、退選前有無登記、學經歷沒出處（第三批）的事件入列函式；鍵＝task_id。觸發器名稱 trg_dispatch_gap_cb_*。';
 REVOKE ALL ON FUNCTION dispatch_gap_on_change_cb() FROM PUBLIC, anon, authenticated;
 
 -- ------------------------------------------------------------
@@ -751,7 +751,7 @@ BEGIN
     PERFORM dispatch_gap_enqueue_reg('raw:candidacy_source_missing', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('mayor_policies', '*', 'date_flip');
     -- <<< 第二批
-    -- >>> 第三批（20261130210000）：投票日前後換面
+    -- >>> 第三批（20261130215500）：投票日前後換面
     PERFORM dispatch_gap_enqueue_reg('policy_elements', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('deadline_due', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('withdrawn_filing', '*', 'date_flip');
@@ -769,7 +769,7 @@ BEGIN
     v_n := 1;
   END IF;
   -- <<< 第二批
-  -- >>> 第三批（20261130210000）：公報上架日前後，政見要素的線索網址換面
+  -- >>> 第三批（20261130215500）：公報上架日前後，政見要素的線索網址換面
   IF EXISTS (SELECT 1 FROM elections e
               WHERE e.bulletin_published_on BETWEEN LEAST(CURRENT_DATE, activity_today()) - 2 AND GREATEST(CURRENT_DATE, activity_today()) + 1) THEN
     PERFORM dispatch_gap_enqueue_reg('policy_elements', '*', 'date_flip');
@@ -786,7 +786,7 @@ BEGIN
   RETURN v_n;
 END;
 $$;
-COMMENT ON FUNCTION dispatch_gap_date_flip_roster() IS '20261130210000：投票日前後補名冊差異、補號次、應選名額、候選人基本檢查三支與第三批 policy_elements、deadline_due、withdrawn_filing 的整臂事件；名單公告日前後補 raw:roster_check、roster_villages；公報上架日前後補 policy_elements 整臂；達成期限日前後補那幾條政見的 deadline_due 按鍵事件。pg_cron dispatch-gap-date-flip-roster UTC 00:06 與 16:06 呼叫。';
+COMMENT ON FUNCTION dispatch_gap_date_flip_roster() IS '20261130215500：投票日前後補名冊差異、補號次、應選名額、候選人基本檢查三支與第三批 policy_elements、deadline_due、withdrawn_filing 的整臂事件；名單公告日前後補 raw:roster_check、roster_villages；公報上架日前後補 policy_elements 整臂；達成期限日前後補那幾條政見的 deadline_due 按鍵事件。pg_cron dispatch-gap-date-flip-roster UTC 00:06 與 16:06 呼叫。';
 REVOKE ALL ON FUNCTION dispatch_gap_date_flip_roster() FROM PUBLIC, anon, authenticated;
 
 -- ------------------------------------------------------------

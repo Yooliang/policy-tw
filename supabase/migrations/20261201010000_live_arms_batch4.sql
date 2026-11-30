@@ -1,7 +1,7 @@
 -- 派工臂事件驅動化 整批臂切 live 第四批：重複政見、脈絡現況過期、脈絡立場缺漏、脈絡事件缺漏（2026-12-01）
 --   policy_dup（重複政見）、lineage_status（脈絡現況）、lineage_stances（脈絡立場）、lineage_events（脈絡事件）
 --
--- 理由：維護者 11-30 裁示不雙軌、一批合併、跑一輪派工重算確認秒數沒變差再合下一批（第一批 20261130105000、第二批 20261130190000 已上線，第三批 20261130210000 待合）。
+-- 理由：維護者 11-30 裁示不雙軌、一批合併、跑一輪派工重算確認秒數沒變差再合下一批（第一批 20261130105000、第二批 20261130190000 已上線，第三批 20261130215500 待合）。
 --   守門同前三批，用「同庫並排比對」（整表版與按鍵版對同一份資料逐列相同，事件逐步每步與整批重跑一致，見 supabase/functions/_shared/live-arms-batch4.test.ts）。
 --   這四支是剩下還沒事件化的 13 支裡最貴的四支（正式庫探針近 6 小時平均：脈絡立場 1.53 秒、重複政見 1.39 秒、脈絡現況 0.94 秒、脈絡事件 0.84 秒，合計約 4.7 秒）。
 --
@@ -66,7 +66,7 @@
 --   DROP TRIGGER IF EXISTS trg_dispatch_gap_cb_lineage_settings ON lineage_settings;
 --   DROP TRIGGER IF EXISTS trg_dispatch_gap_cb_task_checks_lineage_ins ON task_checks;（同樣 _upd、_del）
 --   DROP TRIGGER IF EXISTS trg_dispatch_gap_cb_contributions_b4_ins ON contributions;（同樣 _upd、_del）
---   policies 觸發器重貼前一版（20261130210000）的定義；dispatch_gap_on_change_cb()、dispatch_gap_date_flip_roster() 重貼 20261130210000 的版本；
+--   policies 觸發器重貼前一版（20261130215500）的定義；dispatch_gap_on_change_cb()、dispatch_gap_date_flip_roster() 重貼 20261130215500 的版本；
 --   contribution_auto_tasks_arms_tail() 重貼 20261128070000 的版本；dispatch_gap_scope_key() 重貼 20261127093000 的版本；
 --   DELETE FROM dispatch_gap_arm_keys WHERE arm IN ('policy_dup','lineage_status','lineage_stances','lineage_events');
 --   DROP FUNCTION 按鍵版 dispatch_gap_recompute_policy_dup／_lineage_status／_lineage_stances／_lineage_events(text[])、整表版 dispatch_gap_full_lineage_*()、
@@ -894,7 +894,7 @@ COMMENT ON FUNCTION contribution_auto_tasks_arms_tail IS '派工總表本體（2
 
 
 -- ------------------------------------------------------------
--- 7. 觸發器函式 dispatch_gap_on_change_cb()：以 20261130210000 版為底（第一到第三批），擴充四支新臂的來源（不另建函式）
+-- 7. 觸發器函式 dispatch_gap_on_change_cb()：以 20261130215500 版為底（第一到第三批），擴充四支新臂的來源（不另建函式）
 --    入列單位：重複政見＝人物（scope_key＝politician:<id>）；脈絡三支＝脈絡（scope_key＝lineage:<id>）。
 --    · policies：新舊兩個人的 policy_dup；新舊兩條脈絡的三支（lineage_id、移除、屆別、人物變了）
 --    · politician_elections：這個人涉及的脈絡三支；首長職位另入該縣市脈絡的立場
@@ -1302,7 +1302,7 @@ COMMENT ON FUNCTION dispatch_gap_on_change_cb() IS '20261201010000：候選人�
 REVOKE ALL ON FUNCTION dispatch_gap_on_change_cb() FROM PUBLIC, anon, authenticated;
 
 -- ------------------------------------------------------------
--- 8. 日期翻轉（以 20261130210000 版為底，多補四處）：不新增排程，沿用既有 cron
+-- 8. 日期翻轉（以 20261130215500 版為底，多補四處）：不新增排程，沿用既有 cron
 -- ------------------------------------------------------------
 CREATE OR REPLACE FUNCTION dispatch_gap_date_flip_roster() RETURNS INTEGER
 LANGUAGE plpgsql AS $$
@@ -1325,7 +1325,7 @@ BEGIN
     PERFORM dispatch_gap_enqueue_reg('raw:candidacy_source_missing', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('mayor_policies', '*', 'date_flip');
     -- <<< 第二批
-    -- >>> 第三批（20261130210000）：投票日前後換面
+    -- >>> 第三批（20261130215500）：投票日前後換面
     PERFORM dispatch_gap_enqueue_reg('policy_elements', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('deadline_due', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('withdrawn_filing', '*', 'date_flip');
@@ -1348,7 +1348,7 @@ BEGIN
     v_n := 1;
   END IF;
   -- <<< 第二批
-  -- >>> 第三批（20261130210000）：公報上架日前後，政見要素的線索網址換面
+  -- >>> 第三批（20261130215500）：公報上架日前後，政見要素的線索網址換面
   IF EXISTS (SELECT 1 FROM elections e
               WHERE e.bulletin_published_on BETWEEN LEAST(CURRENT_DATE, activity_today()) - 2 AND GREATEST(CURRENT_DATE, activity_today()) + 1) THEN
     PERFORM dispatch_gap_enqueue_reg('policy_elements', '*', 'date_flip');

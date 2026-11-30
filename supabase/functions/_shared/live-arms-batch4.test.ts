@@ -25,7 +25,7 @@ const noComments = (s: string) => s.split("\n").filter((l) => !l.trim().startsWi
 const MIG_NAME = "20261201010000_live_arms_batch4.sql";
 const B1 = await read("20261130105000_live_arms_batch1_candidate_basics.sql");
 const B2 = await read("20261130190000_live_arms_batch2.sql");
-const B3_NAME = "20261130210000_live_arms_batch3.sql";
+const B3_NAME = "20261130215500_live_arms_batch3.sql";
 const B3 = await read(B3_NAME);
 const MIG = await read(MIG_NAME);
 const PR1 = await read("20261126170000_dispatch_gaps_phase0.sql");

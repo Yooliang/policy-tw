@@ -1,5 +1,5 @@
 /**
- * 整批臂切 live 第三批（migration 20261130210000_live_arms_batch3.sql）守門。
+ * 整批臂切 live 第三批（migration 20261130215500_live_arms_batch3.sql）守門。
  * deadline_due／policy_elements／regional_stats_missing／withdrawn_filing／career_sources。
  *
  * 「同庫並排比對」：五支的整表版就是臂函式本身（舊版）；按鍵版與整表版對同一份資料逐列比。
@@ -20,7 +20,7 @@ const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 const read = async (name: string) => (await Deno.readTextFile(new URL(name, MIGRATIONS))).replace(/\r\n/g, "\n");
 const noComments = (s: string) => s.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 
-const MIG_NAME = "20261130210000_live_arms_batch3.sql";
+const MIG_NAME = "20261130215500_live_arms_batch3.sql";
 const B1_NAME = "20261130105000_live_arms_batch1_candidate_basics.sql";
 const PR1 = await read("20261126170000_dispatch_gaps_phase0.sql");
 const PR2 = await read("20261126180000_dispatch_gaps_phase0b.sql");
