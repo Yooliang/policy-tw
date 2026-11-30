@@ -2513,7 +2513,7 @@ export const NOT_FOUND_DIRECT_REVIEWER = "system:not-found-direct";
  * 第 n 次的冷卻天數看「這一筆自己的 outcome」那一列的第 n 格，超過格數＝結案、不再派。
  * 跟 SQL 設定表 task_check_ladder_settings 的現值同一份（初值 20261109150000；2026-11-29 not_found 改 30/60/120，20261129060000），confirmed-direct.test.ts 盯著；改數字走 migration 的 UPDATE、這裡要一起改。
  */
-export const CHECK_LADDER_DAYS: Readonly<Record<"not_found" | "confirmed", readonly number[]>> = { not_found: [30, 60, 120], confirmed: [5, 10] };
+export const CHECK_LADDER_DAYS: Readonly<Record<"not_found" | "confirmed", readonly number[]>> = { not_found: [30, 60, 120], confirmed: [30, 60, 120] };
 /** 不套階梯的任務型別（週期性重查、等官方公告；SQL task_check_ladder_exempt 同一份；號次缺口 cand_no* 2026-11-09 起走階梯，20261109190000）：照原本的冷卻（not_found 2 天、進度類第二次起 30 天、confirmed 14 天），不自動結案 */
 export const LADDER_EXEMPT_TASK_TYPES = ["progress_stale", "deadline_due", "not_running_recheck", "roster_check", "candidate_status_stale", "election_result_missing"] as const;
 export function isLadderExempt(taskId: string): boolean {
