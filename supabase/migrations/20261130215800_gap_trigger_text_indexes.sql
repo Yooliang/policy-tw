@@ -1,5 +1,5 @@
 -- ============================================================
--- 派工缺口觸發器的「欄位::TEXT = …」比對補運算式索引（2026-12-01）
+-- 派工缺口觸發器的「欄位::TEXT = …」比對補運算式索引（2026-11-30）
 --
 -- 起因（2026-11-30）：dispatch_gap_on_change_cb()（第三批 20261130215500）參選紀錄分支用
 --   pl.politician_id::TEXT = v_new ->> 'politician_id'
@@ -19,7 +19,7 @@
 --
 -- 每日呼叫量變化：0（沒有排程、觸發器或對外呼叫）
 --
--- 回滾：docs/rollback/20261201060000_gap_trigger_text_indexes_rollback.sql
+-- 回滾：docs/rollback/20261130215800_gap_trigger_text_indexes_rollback.sql
 -- ============================================================
 
 SET LOCAL lock_timeout = '10s';

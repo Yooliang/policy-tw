@@ -1,5 +1,5 @@
 /**
- * 派工缺口觸發器的「欄位::TEXT = …」比對用得到索引（migration 20261201060000_gap_trigger_text_indexes.sql）守門。
+ * 派工缺口觸發器的「欄位::TEXT = …」比對用得到索引（migration 20261130215800_gap_trigger_text_indexes.sql）守門。
  *
  * 起因：2026-11-30 第三批的 dispatch_gap_on_change_cb() 參選紀錄分支用 pl.politician_id::TEXT 比對 policies，
  * 既有索引都用不到，正式庫唯讀實測單次 43 毫秒（平行循序掃描），每筆參選紀錄的當選／職位／地區變動跑一次；
@@ -14,10 +14,10 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 import { migrationNames, readMig } from "./arms-pglite.ts";
 
-const MIG_NAME = "20261201060000_gap_trigger_text_indexes.sql";
+const MIG_NAME = "20261130215800_gap_trigger_text_indexes.sql";
 const MIG = await readMig(MIG_NAME);
 const ROLLBACK = await Deno.readTextFile(
-  new URL("../../../docs/rollback/20261201060000_gap_trigger_text_indexes_rollback.sql", import.meta.url),
+  new URL("../../../docs/rollback/20261130215800_gap_trigger_text_indexes_rollback.sql", import.meta.url),
 );
 const strip = (s: string) => s.replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const INDEXES = ["idx_policies_politician_id_text", "idx_politician_careers_id_text", "idx_regions_id_text"];
