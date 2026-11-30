@@ -74,7 +74,11 @@ Deno.test("A2 前一版 raw 就是第一批、本支檔名最大；按鍵版拿�
   assertEquals((await latestBefore("contribution_auto_tasks_raw", MIG_NAME)).file, B1_NAME, "前一版 raw 變了：要以最新的為底重做");
   const names: string[] = [];
   for await (const e of Deno.readDir(MIGRATIONS)) if (e.isFile && e.name.endsWith(".sql")) names.push(e.name);
-  assertEquals(names.sort().filter((n) => n > MIG_NAME).length, 0, "本支不是最新一支 migration");
+  // 守的是「之後沒有別支改寫這批臂函式」，不是「本支永遠是最新一支」（任何新 migration 都會讓後者紅）
+  for (const n of names.sort().filter((n) => n > MIG_NAME)) {
+    const later = await read(n);
+    assert(!/contribution_auto_tasks_raw|dispatch_gap_(full|recompute)_/.test(later), `${n} 改到了本批臂函式：要以最新的為底重做`);
+  }
   const strip = (keyed: string, from: string, to: string) =>
     keyed.split("\n").filter((l) => !l.includes("-- [KEY]")).join("\n").replace(from, to);
   for (const a of RAW_ARMS) {
