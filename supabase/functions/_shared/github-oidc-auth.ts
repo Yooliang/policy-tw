@@ -17,6 +17,8 @@ export const CLOCK_SKEW_SECONDS = 60;
 export const JWKS_TTL_MS = 10 * 60_000;
 /** 快取還有效時遇到沒見過的 kid，最快多久才重抓一次（避免亂填 kid 讓函式一直對外抓） */
 export const JWKS_MIN_REFRESH_MS = 60_000;
+/** 公鑰抓取失敗後，這段時間內不再對外抓，需要抓公鑰的請求一律拒絕 */
+export const JWKS_FAILURE_COOLDOWN_MS = 10_000;
 const JWKS_TIMEOUT_MS = 5_000;
 const MAX_TOKEN_CHARS = 8_192;
 
@@ -72,6 +74,7 @@ export function createJwksKeySource(
   const now = opts.now ?? Date.now;
   let cache: { keys: ReadonlyMap<string, JsonWebKey>; fetchedAt: number } | null = null;
   let lastAttempt = Number.NEGATIVE_INFINITY;
+  let lastFailure = Number.NEGATIVE_INFINITY;
   let inflight: Promise<void> | null = null;
 
   const refresh = (): Promise<void> => {
@@ -81,6 +84,7 @@ export function createJwksKeySource(
       try {
         cache = { keys: parseJwks(await fetchJwks()), fetchedAt: now() };
       } catch (e) {
+        lastFailure = now();
         console.warn("GitHub OIDC：公鑰抓取失敗：", e instanceof Error ? e.message : "未知錯誤");
       } finally {
         inflight = null;
@@ -95,6 +99,7 @@ export function createJwksKeySource(
     if (hit) return hit;
     const isFresh = cache !== null && now() - cache.fetchedAt < JWKS_TTL_MS;
     if (isFresh && !inflight && now() - lastAttempt < JWKS_MIN_REFRESH_MS) return null;
+    if (!inflight && now() - lastFailure < JWKS_FAILURE_COOLDOWN_MS) return null;
     await refresh();
     return freshKey(kid);
   };

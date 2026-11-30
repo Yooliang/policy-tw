@@ -2,6 +2,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   createJwksKeySource,
+  JWKS_FAILURE_COOLDOWN_MS,
   GITHUB_OIDC_ISSUER,
   JWKS_MIN_REFRESH_MS,
   JWKS_TTL_MS,
@@ -212,7 +213,38 @@ Deno.test("公鑰快取：有效期內不重抓；未知 kid 限頻重抓；過�
   jwks.state.fail = true;
   assertEquals(await jwks.getKey(KID), null, "過期的快取不沿用");
   jwks.state.fail = false;
-  assert(await jwks.getKey(KID), "恢復後下一次就抓得到");
+  jwks.state.ms += JWKS_FAILURE_COOLDOWN_MS;
+  assert(await jwks.getKey(KID), "恢復後、間隔過了就抓得到");
+});
+
+Deno.test("公鑰抓取失敗後 10 秒內不再對外抓，期間一律拒絕", async () => {
+  assertEquals(JWKS_FAILURE_COOLDOWN_MS, 10_000);
+  const jwks = fakeJwks();
+  jwks.state.fail = true;
+  assertEquals(await jwks.getKey(KID), null);
+  assertEquals(jwks.state.calls, 1);
+
+  jwks.state.fail = false; // 來源恢復了，但間隔還沒到
+  jwks.state.ms += JWKS_FAILURE_COOLDOWN_MS - 1;
+  assertEquals(await jwks.getKey(KID), null);
+  assertEquals(await call(await sign(CLAIMS), jwks), DENIED);
+  assertEquals(jwks.state.calls, 1, "期間不對外抓");
+
+  jwks.state.ms += 1;
+  assert(await jwks.getKey(KID));
+  assertEquals(jwks.state.calls, 2);
+});
+
+Deno.test("重抓失敗的間隔內，仍在有效期的快取照用，其他一律拒絕", async () => {
+  const jwks = fakeJwks();
+  assert(await jwks.getKey(KID));
+  jwks.state.ms += JWKS_MIN_REFRESH_MS;
+  jwks.state.fail = true;
+  assertEquals(await jwks.getKey("new-kid"), null);
+  assertEquals(jwks.state.calls, 2);
+  assert(await jwks.getKey(KID));
+  assertEquals(await jwks.getKey("other-kid"), null);
+  assertEquals(jwks.state.calls, 2);
 });
 
 Deno.test("公鑰快取：同時多個請求只抓一次", async () => {
