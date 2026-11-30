@@ -1,5 +1,5 @@
 /**
- * 整批臂切 live 第一批：候選人基本檢查四支（migration 20261130070000_live_arms_batch1_candidate_basics.sql）守門。
+ * 整批臂切 live 第一批：候選人基本檢查四支（migration 20261130105000_live_arms_batch1_candidate_basics.sql）守門。
  * raw:profile_gap／raw:policy_missing／raw:policy_validity／raw:policy_election_missing。
  *
  * 「同庫並排比對」：舊版＝20261115010000 的 contribution_auto_tasks_raw() 原文裡那四段 SELECT（測試自己從原文切出來、裝成獨立函式），
@@ -21,7 +21,7 @@ const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 const read = async (name: string) => (await Deno.readTextFile(new URL(name, MIGRATIONS))).replace(/\r\n/g, "\n");
 const noComments = (s: string) => s.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 
-const MIG_NAME = "20261130070000_live_arms_batch1_candidate_basics.sql";
+const MIG_NAME = "20261130105000_live_arms_batch1_candidate_basics.sql";
 const OLD_RAW_FILE = "20261115010000_profile_gap_hint_ipdb.sql";
 const PR1 = await read("20261126170000_dispatch_gaps_phase0.sql");
 const PR2 = await read("20261126180000_dispatch_gaps_phase0b.sql");
