@@ -31,7 +31,7 @@
 --   一天上限 288×N，實際受新增官網數限制（約 20 個／天 → 約 40 次）。
 --
 -- 回滾：關＝UPDATE official_website_arm_config SET enabled = false WHERE id = 1; 完全移除見
---   docs/rollback/20261201030000_official_websites_arm_rollback.sql。
+--   docs/rollback/20261130231000_official_websites_arm_rollback.sql。
 -- ============================================================
 
 SET lock_timeout = '10s';
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS official_websites (
   archive_error    TEXT,
   CONSTRAINT official_websites_person_url_key UNIQUE (politician_id, url)
 );
-COMMENT ON TABLE official_websites IS '當選者本人的官方網站（一位一個網址一列）；寫入只走交件落庫（service role）。20261201030000';
+COMMENT ON TABLE official_websites IS '當選者本人的官方網站（一位一個網址一列）；寫入只走交件落庫（service role）。20261130231000';
 COMMENT ON COLUMN official_websites.source_urls IS '認定依據：交件附的來源網址';
 COMMENT ON COLUMN official_websites.status IS 'active 使用中／removed 已下架（下架的不自動復原）';
 COMMENT ON COLUMN official_websites.archive_url IS 'Wayback Machine 的存檔網址（排程 source-archive 寫入）';
@@ -82,7 +82,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
 $$;
 REVOKE ALL ON FUNCTION official_website_archive_claim(INTEGER) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION official_website_archive_claim(INTEGER) TO service_role;
-COMMENT ON FUNCTION official_website_archive_claim(INTEGER) IS '排程 source-archive 領待存證的官網（與公報佇列分開），一次最多 5 筆。20261201030000';
+COMMENT ON FUNCTION official_website_archive_claim(INTEGER) IS '排程 source-archive 領待存證的官網（與公報佇列分開），一次最多 5 筆。20261130231000';
 
 -- ③ 設定表 --------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS official_website_arm_config (
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS official_website_arm_config (
     election_types <@ ARRAY['總統副總統', '立法委員', '縣市長', '縣市議員', '鄉鎮市長', '直轄市山地原住民區長', '鄉鎮市民代表', '直轄市山地原住民區民代表', '村里長']::TEXT[]
   )
 );
-COMMENT ON TABLE official_website_arm_config IS '「蒐集當選者官網」派工臂（official_website）的設定，一列（id＝1）。enabled 預設 false。20261201030000';
+COMMENT ON TABLE official_website_arm_config IS '「蒐集當選者官網」派工臂（official_website）的設定，一列（id＝1）。enabled 預設 false。20261130231000';
 INSERT INTO official_website_arm_config (id, note) VALUES (1, '2026-12-01 建立，預設關。開：UPDATE official_website_arm_config SET enabled = true WHERE id = 1')
 ON CONFLICT (id) DO NOTHING;
 ALTER TABLE official_website_arm_config ENABLE ROW LEVEL SECURITY;
@@ -153,7 +153,7 @@ LANGUAGE sql STABLE AS $$
    WHERE k.is_open OR k.rn <= GREATEST(cfg.daily_cap - today.n, 0)
 $$;
 COMMENT ON FUNCTION dispatch_gap_full_official_website() IS
-  '20261201030000：「蒐集當選者官網」臂（official_website）的整表版。設定表 enabled＝false 回 0 列；每日新開題受 daily_cap 限制，已開著的題照舊留著。';
+  '20261130231000：「蒐集當選者官網」臂（official_website）的整表版。設定表 enabled＝false 回 0 列；每日新開題受 daily_cap 限制，已開著的題照舊留著。';
 REVOKE ALL ON FUNCTION dispatch_gap_full_official_website() FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION dispatch_gap_recompute_official_website(p_keys TEXT[])
@@ -161,7 +161,7 @@ RETURNS TABLE (task_id TEXT, task_type TEXT, target JSONB, what_we_need TEXT, hi
 LANGUAGE sql STABLE AS $$
   SELECT f.* FROM dispatch_gap_full_official_website() f WHERE f.task_id = ANY (p_keys)
 $$;
-COMMENT ON FUNCTION dispatch_gap_recompute_official_website(TEXT[]) IS '20261201030000：official_website 的按鍵版（鍵＝task_id）；對整表版過濾，登記在 dispatch_gap_arm_keys.recompute_fn。';
+COMMENT ON FUNCTION dispatch_gap_recompute_official_website(TEXT[]) IS '20261130231000：official_website 的按鍵版（鍵＝task_id）；對整表版過濾，登記在 dispatch_gap_arm_keys.recompute_fn。';
 REVOKE ALL ON FUNCTION dispatch_gap_recompute_official_website(TEXT[]) FROM PUBLIC, anon, authenticated;
 
 -- ⑤ 登記：臂名、窗口規則、時間軸段、常駐缺口 ------------------------------------------
@@ -272,7 +272,7 @@ BEGIN
   RETURN NULL;
 END;
 $$;
-COMMENT ON FUNCTION dispatch_gap_on_change_ow() IS '20261201030000：official_website 臂的事件入列函式；臂關著時（除了設定表自己）第一行離開。';
+COMMENT ON FUNCTION dispatch_gap_on_change_ow() IS '20261130231000：official_website 臂的事件入列函式；臂關著時（除了設定表自己）第一行離開。';
 REVOKE ALL ON FUNCTION dispatch_gap_on_change_ow() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS trg_dispatch_gap_ow_config ON official_website_arm_config;

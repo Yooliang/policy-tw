@@ -1,5 +1,5 @@
 /**
- * 「蒐集當選者官網」派工臂與官網表守門（migration 20261201030000_official_websites_arm.sql）。
+ * 「蒐集當選者官網」派工臂與官網表守門（migration 20261130231000_official_websites_arm.sql）。
  *
  * 環境照 progress-year-arm.test.ts：臂函式是假的、缺口常駐表／對帳／模式表跑真的（phase0／phase0b／diff sample），
  * 人物、任期、地區、交件用最小假表。
@@ -19,7 +19,7 @@ const read = async (name: string) => (await Deno.readTextFile(new URL(name, MIGR
 const PR1 = await read("20261126170000_dispatch_gaps_phase0.sql");
 const PR2 = await read("20261126180000_dispatch_gaps_phase0b.sql");
 const SAMPLE = await read("20261127044115_dispatch_gap_compare_diff_sample.sql");
-const MIG_NAME = "20261201030000_official_websites_arm.sql";
+const MIG_NAME = "20261130231000_official_websites_arm.sql";
 const mig = await read(MIG_NAME);
 
 const ARM_FNS = [
@@ -265,6 +265,6 @@ Deno.test("H 文字層：鎖等待上限、沒有排程、回滾檔與開關說�
   assert(!/cron\.schedule/i.test(mig), "這支不新增排程");
   assert(mig.includes("每日呼叫量變化"));
   assert(mig.includes("UPDATE official_website_arm_config SET enabled = true"));
-  const rollback = await Deno.readTextFile(new URL("../../../docs/rollback/20261201030000_official_websites_arm_rollback.sql", import.meta.url));
+  const rollback = await Deno.readTextFile(new URL("../../../docs/rollback/20261130231000_official_websites_arm_rollback.sql", import.meta.url));
   assert(rollback.includes("dispatch_gap_set_mode('official_website', 'off'"));
 });

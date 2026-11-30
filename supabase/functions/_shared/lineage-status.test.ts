@@ -31,8 +31,8 @@ import { shapeTaskCurrent } from "./task-context.ts";
 const MIG_NAME = "20261105200000_lineage_status.sql";
 const MIG = await readMig(MIG_NAME);
 // 現行的貢獻型別 CHECK 由最後一支改它的 migration 決定（二期 20261120160000 加了 lineage_stance／lineage_event）
-// 最新一支重建貢獻型別 CHECK 的 migration（20261201030000 加 official_website）
-const TYPES_MIG = await readMig("20261201030000_official_websites_arm.sql");
+// 最新一支重建貢獻型別 CHECK 的 migration（20261130231000 加 official_website）
+const TYPES_MIG = await readMig("20261130231000_official_websites_arm.sql");
 // 二期 2b：現行的現況臂函式與規則（起跑日機制）
 const ARMS_MIG = await readMig("20261120170000_lineage_arms_start_date.sql");
 const ONE_MIG = await readMig("20261120120000_lineage_stances_events.sql");

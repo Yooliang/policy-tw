@@ -3,7 +3,15 @@
  * 切換＝導航到對應路由。只在「頁籤本身的那幾個路由」顯示；詳情頁（單一政見、單一人物…）不顯示。
  * 純函式，不依賴 Vue。
  */
+import { INCUMBENTS_ON, INCUMBENTS_PATH, incumbentsNavItem } from './incumbents.ts'
+
 export interface SectionTab { key: string; label: string; to: string }
+
+/** 政見組「我的關注」之後的選用頁籤（現任人員頁，建置變數開了才有） */
+export function policyExtraTabs(incumbentsOn: boolean): SectionTab[] {
+  const item = incumbentsNavItem(incumbentsOn)
+  return item ? [item] : []
+}
 
 export const MOBILE_SECTION_TABS: SectionTab[][] = [
   // 政見
@@ -11,6 +19,7 @@ export const MOBILE_SECTION_TABS: SectionTab[][] = [
     { key: 'tracking', label: '全部政見', to: '/tracking' },
     { key: 'analysis', label: '政策脈絡', to: '/analysis' },
     { key: 'mine', label: '我的關注', to: '/tracking?view=mine' },
+    ...policyExtraTabs(INCUMBENTS_ON),
     { key: 'regional-data', label: '數據分佈', to: '/regional-data' },
   ],
   // 參與
@@ -41,7 +50,7 @@ export function sectionTabsFor(path: string, query: Record<string, unknown>): { 
   const p = path.length > 1 ? path.replace(/\/+$/, '') : path
   let key: string | null = null
   if (p === '/tracking') key = query.view === 'mine' ? 'mine' : 'tracking'
-  else if (['/analysis', '/regional-data', '/stats', '/skill', '/community', '/contributions', '/ai', '/tasks', '/queue', '/dispatch', '/trace', '/search', '/elections', '/politicians', '/parties'].includes(p)) key = p.slice(1)
+  else if (['/analysis', '/regional-data', '/stats', '/skill', '/community', '/contributions', '/ai', '/tasks', '/queue', '/dispatch', '/trace', '/search', '/elections', '/politicians', '/parties', INCUMBENTS_PATH].includes(p)) key = p.slice(1)
   else if (p.startsWith('/trace/')) key = 'trace'
   else if (p === '/stats/map') key = 'stats-map'
   else if (p === '/parties/flow') key = 'party-flow'

@@ -13,7 +13,7 @@
  *
  * 文件類別的網域清單跟 SQL source_doc_kind()（migration 20261005000347）一致，source-archive.test.ts 盯。
  *
- * 當選者官網（2026-12-01，20261201030000）也由同一支排程存，但是**另一條佇列、另一份名額**（official_websites 表，
+ * 當選者官網（2026-12-01，20261130231000）也由同一支排程存，但是**另一條佇列、另一份名額**（official_websites 表，
  * 每輪最多 N 個，N＝Edge secret OFFICIAL_SITE_ARCHIVE_PER_ROUND，沒設＝0＝完全不查那張表），公報每輪筆數照舊。
  * 兩條同時跑、各算各的件數與時間；任一條撞到 429，兩條都不再領新的。
  */

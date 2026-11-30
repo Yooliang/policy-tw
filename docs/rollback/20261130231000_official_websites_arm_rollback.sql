@@ -1,4 +1,4 @@
--- 回滾 20261201030000_official_websites_arm.sql（當選者官網蒐集＋存證）。三件互不依賴，通常做第 1 件就夠。
+-- 回滾 20261130231000_official_websites_arm.sql（當選者官網蒐集＋存證）。三件互不依賴，通常做第 1 件就夠。
 
 -- 1. 只關派工：臂輸出歸零，開著的題下一輪收回
 --    UPDATE official_website_arm_config SET enabled = false WHERE id = 1;

@@ -42,6 +42,8 @@ import { isPostElectionStage, stageOfPolicy, taipeiToday } from '../lib/policy-s
 import { isPledge } from '../lib/pledge-origin'
 import { candidacyCrumbs } from '../lib/election-breadcrumbs'
 import { candidacyBadge, candidacyNote, officeTitles, pastTermItems } from '../lib/politician-office'
+import { focusChips, focusFallbackNotice, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus, keepInFocus, otherTermSummaries, resolveFocusId } from '../lib/politician-focus'
+import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
 
@@ -90,7 +92,7 @@ function groupLookupLabel(g: PolicyGroup, scope: LookupScope): string {
 }
 /** 這個人每一屆參選紀錄各一個段落（新的在上）：空狀態與「還沒有資料的那一屆」的卡片都用它 */
 const personElectionGroups = computed<PolicyGroup[]>(() => {
-  const ids = [...new Set((politician.value?.elections ?? []).map(e => e.electionId))]
+  const ids = [...new Set((politician.value?.elections ?? []).map(e => e.electionId))].filter(id => focusId.value === null || id === focusId.value)
   const dateOf = (id: number) => getElectionById(id)?.electionDate
   return ids.sort((a, b) => newerFirst({ electionId: a, electionDate: dateOf(a) }, { electionId: b, electionDate: dateOf(b) }))
     .map((id): PolicyGroup => ({ key: String(id), label: null, electionId: id, policies: [] }))
@@ -206,7 +208,10 @@ onMounted(async () => {
 
 // 卸任的公職（任期表 politician_offices，#345 後續）：瀏覽器端按需載入；轉任的卸任日是推定的，畫面標「推定」
 const pastTerms = ref<PoliticianTerm[]>([])
-const pastTermList = computed(() => pastTermItems(pastTerms.value))
+const pastTermAll = computed(() => pastTermItems(pastTerms.value))
+// 焦點開著時任期區只列該屆的任期，其他屆收成一行
+const pastTermList = computed(() => (focusId.value === null ? pastTermAll.value : pastTermItems(pastTerms.value.filter((t) => t.electionId === focusId.value))))
+const pastTermOthers = computed(() => (focusId.value === null ? 0 : pastTermAll.value.length - pastTermList.value.length))
 async function refreshPastTerms(politicianId: string): Promise<void> {
   pastTerms.value = []
   if (!politicianId) return
@@ -234,7 +239,36 @@ watch(politician, (p) => { if (p?.mergedInto) router.replace(`/politician/${p.me
 // 變數名 campaignPledges／historicalPolicies 留著（seo.test.ts 以原始碼字串釘住它們餵給 personTrackingText）。
 const today = ref(taipeiToday())
 onMounted(() => { today.value = taipeiToday() })
-const personPolicies = computed(() => politician.value ? policies.value.filter(p => p.politicianId === politician.value!.id) : [])
+const allPersonPolicies = computed(() => politician.value ? policies.value.filter(p => p.politicianId === politician.value!.id) : [])
+
+// 依屆別切換焦點（?election=，建置變數 VITE_POLITICIAN_FOCUS=on 才啟用；lib/politician-focus.ts）。
+// 預渲染與第一次繪製都用預設（不看網址參數），掛載後才套參數，免得預渲染頁與瀏覽器端對不上；開關關著時 focusId 恆為 null＝全部照舊。
+const focusMounted = ref(false)
+onMounted(() => { focusMounted.value = true })
+const focusRecords = computed(() => politician.value?.elections ?? [])
+const focusOffices = computed(() => politician.value?.offices ?? [])
+const focusParam = computed(() => (FOCUS_ON && focusMounted.value ? route.query.election : undefined))
+const focusId = computed<number | null>(() => (FOCUS_ON && focusMounted.value ? resolveFocusId(focusParam.value, focusRecords.value, focusOffices.value) : null))
+const focusRecord = computed(() => (focusId.value === null ? undefined : focusRecords.value.find((r) => r.electionId === focusId.value)))
+const focusElections = computed(() => regularElections.value.map((e) => ({ electionId: e.id, electionDate: e.electionDate })))
+const focusBar = computed(() => (focusId.value === null ? [] : focusChips(focusRecords.value, focusOffices.value, focusId.value, focusElections.value)))
+// 網址指定的那一屆沒參選／已退選：退回現職那一屆，並在切換列下說明
+const focusNotice = computed(() => (focusId.value === null ? '' : focusFallbackNotice(focusParam.value, focusRecords.value, focusElections.value, focusId.value)))
+// 標題帶屆別只在網址明確指定那一屆時（預設那一屆維持現行標題）
+const focusHeadLabel = computed(() => (focusId.value !== null && isExplicitFocus(focusParam.value, focusRecords.value) && focusRecord.value ? focusLabel(focusRecord.value) : ''))
+function pickFocus(param: string | undefined): void {
+  const query = { ...route.query }
+  if (param) query.election = param
+  else delete query.election
+  void router.replace({ query, hash: route.hash })
+}
+const personPolicies = computed(() => keepInFocus(allPersonPolicies.value, focusId.value))
+// 其他屆的政見／承諾收成一行：「另有 2026 競選承諾 3 條」，展開才列標題
+const foldedPolicies = computed(() => foldedFromFocus(allPersonPolicies.value, focusId.value))
+const otherTerms = computed(() => otherTermSummaries(foldedPolicies.value, focusId.value, focusRecords.value))
+const otherTermOpen = ref<Record<number, boolean>>({})
+const shownElections = computed(() => (focusId.value === null ? focusRecords.value : focusRecords.value.filter((e) => e.electionId === focusId.value)))
+const hiddenElectionCount = computed(() => focusRecords.value.length - shownElections.value.length)
 const isPolicyOf = (p: Policy) => isPostElectionStage(stageOfPolicy(p, politician.value, (id) => getElectionById(id)?.electionDate, today.value))
 const campaignPledges = computed(() => personPolicies.value.filter(p => !isPolicyOf(p)))
 const historicalPolicies = computed(() => personPolicies.value.filter(p => isPolicyOf(p)))
@@ -500,7 +534,7 @@ usePageHead({
   // position 是最近一筆參選紀錄，落選的人也會有，拿來當標題等於對外宣稱他是現任（2026-10-04）
   // 有號次就帶「（2 號）」：選前「某某 號次」是高搜尋量的詞（#460）
   // 這一屆有在選（還沒投票、沒退選）：標題寫「2026 新竹縣長候選人政見」，不再只寫現職（2026-11-16 流量體檢，lib/person-head.ts）
-  title: () => politician.value ? personHeadTitle(headInput.value) : undefined,
+  title: () => politician.value ? (focusHeadLabel.value ? focusTitle(politician.value.name, focusRecord.value) : personHeadTitle(headInput.value)) : undefined,
   description: () => politician.value
     ? personHeadDescription({
         ...headInput.value,
@@ -613,6 +647,29 @@ usePageHead({
       <div class="text-left group/sw" ref="swipeEl" data-testid="swipe-area">
         <div>
           <!-- 四個分頁在手機上會被擠成直排（2026-09-20 截圖）：手機不放數字與圖示、縮內距，標籤用短字（承諾／政見／基本資料／候選人，維護者 2026-09-30 的四字限制現在是兩字），390px 寬一排放得下 -->
+          <!-- 看哪一屆：切換列只換網址參數、不重載；其他屆的政見收成一行可展開（開關 VITE_POLITICIAN_FOCUS 關著時整塊不出） -->
+          <div v-if="focusBar.length" class="mb-5" data-testid="focus-bar">
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="選擇屆別">
+              <button
+                v-for="chip in focusBar"
+                :key="chip.electionId"
+                type="button"
+                :aria-pressed="chip.active"
+                :disabled="chip.disabled"
+                :class="`px-3 py-1.5 rounded-full text-sm font-bold border transition-all ${chip.disabled ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : chip.active ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-violet-50 hover:text-violet-700'}`"
+                @click="pickFocus(chip.param)"
+              >{{ chip.label }}<span v-if="chip.current" class="ml-1 text-xs font-medium opacity-80">現職</span></button>
+            </div>
+            <p v-if="focusNotice" class="mt-2 text-sm text-amber-700" data-testid="focus-notice">{{ focusNotice }}</p>
+            <ul v-if="otherTerms.length" class="mt-3 space-y-1.5 text-sm text-slate-600" data-testid="focus-other-terms">
+              <li v-for="o in otherTerms" :key="o.electionId">
+                <button type="button" class="font-medium text-violet-700 hover:underline" :aria-expanded="!!otherTermOpen[o.electionId]" @click="otherTermOpen = { ...otherTermOpen, [o.electionId]: !otherTermOpen[o.electionId] }">{{ o.text }}（{{ otherTermOpen[o.electionId] ? '收起' : '展開' }}）</button>
+                <ul v-if="otherTermOpen[o.electionId]" class="mt-1.5 ml-4 space-y-1 list-disc text-slate-700">
+                  <li v-for="p in foldedPolicies.filter((x) => x.electionId === o.electionId)" :key="p.id"><router-link :to="`/policy/${p.id}`" class="hover:underline">{{ p.title }}</router-link></li>
+                </ul>
+              </li>
+            </ul>
+          </div>
           <div data-chrome-follow class="flex border-b border-slate-200 mb-6 overflow-x-auto max-md:sticky max-md:top-14 max-md:z-30 max-md:-mx-4 max-md:px-4 max-md:bg-slate-50">
             <button @click="activeTab = 'campaign'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'campaign' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
               <Megaphone :size="18" class="hidden sm:block" /><span class="sm:hidden">承諾</span><span class="hidden sm:inline">承諾</span><span class="hidden sm:inline bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full text-xs ml-1">{{ campaignPledges.length }}</span>
@@ -792,7 +849,7 @@ usePageHead({
                   <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">參選紀錄</h4>
                   <div class="space-y-2">
                     <div
-                      v-for="elec in politician.elections"
+                      v-for="elec in shownElections"
                       :key="elec.electionId"
                       :class="['flex items-center justify-between p-2 rounded-lg text-sm border', getCandidateStatusColor(elec)]"
                     >
@@ -805,6 +862,7 @@ usePageHead({
                       </span>
                     </div>
                   </div>
+                  <p v-if="hiddenElectionCount" class="mt-2 text-xs text-slate-500">另有 {{ hiddenElectionCount }} 屆參選紀錄，切換屆別可看</p>
                 </div>
 
                 <!-- 現任職稱：民選公職由 politician_offices 算出來（可多個），加上資料庫登錄的現職（黨職之類） -->
@@ -815,7 +873,7 @@ usePageHead({
                 </div>
 
                 <!-- 卸任的公職：任期表（#345 後續）。轉任的卸任日是推定的（新任期就任前一天），標「推定」；有出處的附連結 -->
-                <div v-if="pastTermList.length" class="pt-4 border-t border-slate-100">
+                <div v-if="pastTermList.length || pastTermOthers" class="pt-4 border-t border-slate-100">
                   <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">卸任的公職</h4>
                   <ul class="space-y-2">
                     <li v-for="t in pastTermList" :key="t.key" class="text-sm text-slate-600">
@@ -830,6 +888,7 @@ usePageHead({
                       <a v-if="t.sourceUrl" :href="t.sourceUrl" target="_blank" rel="noopener noreferrer" class="ml-1 text-blue-600 hover:underline">出處</a>
                     </li>
                   </ul>
+                  <p v-if="pastTermOthers" class="mt-2 text-xs text-slate-500" data-testid="focus-other-terms-note">另有 {{ pastTermOthers }} 筆其他屆的任期，切換屆別可看</p>
                 </div>
 
                 <div class="pt-4 border-t border-slate-100">
