@@ -905,6 +905,32 @@ async function applyPolicyProgress(supabase: SupabaseLike, row: ContributionRow)
     if (data.length > 1) return { status: "failed", message: `「${p.policy_title}」對到多筆政見，請帶 policy_id` };
     policyId = data[0].id;
   }
+  // 查做了沒（2026-11-30）：先寫判定表（原句落庫守門在 SQL 觸發器：原句必須逐字出現在那一頁），沒過就整筆失敗、政見現況不動
+  const checkVerdict = typeof p.verdict === "string" ? p.verdict : null;
+  if (checkVerdict && int(p.progress_year) !== null) {
+    const { data: living, error: livingError } = await supabase.from("policies").select("id, removed_at").eq("id", policyId).maybeSingle();
+    throwIf(livingError, "policies read");
+    if (!living || living.removed_at) return { status: "failed", message: `政見 ${policyId} 不存在或已被移除，不接受查做了沒` };
+    const { error: recordError } = await supabase.rpc("progress_year_record_check", {
+      p_policy: policyId, p_year: int(p.progress_year), p_verdict: checkVerdict,
+      p_doc: checkVerdict === "has_progress" ? int(p.document_id) : null,
+      p_page: checkVerdict === "has_progress" ? int(p.page_no) : null,
+      p_quote: checkVerdict === "has_progress" ? str(p.quote) : null,
+      p_contribution: row.id,
+    });
+    if (recordError) {
+      if (String((recordError as { message?: string }).message ?? "").includes("無官方出處不收")) {
+        return { status: "failed", message: "無官方出處不收：原句沒有逐字出現在你指的那一頁" };
+      }
+      throwIf(recordError, "progress_year_record_check");
+    }
+    if (checkVerdict !== "has_progress") {
+      return {
+        status: "applied", policy_id: policyId as string,
+        message: checkVerdict === "no_public_progress" ? "已記下：候選頁沒提到（查無公開進度，不代表沒做）" : "已記下：文件讀不到（不代表沒做）",
+      };
+    }
+  }
   const { data: before, error: beforeError } = await supabase.from("policies").select("status, progress, last_updated, removed_at, removed_reason").eq("id", policyId).maybeSingle();
   throwIf(beforeError, "policies read");
   if (!before) return { status: "failed", message: `找不到政見 ${policyId}` };

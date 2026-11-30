@@ -38,6 +38,7 @@ import { applyPayloadCorrection, correctedSourceUrls, correctionProblems, STRONG
 import { agentToolNoticeOnce } from "./agent-tool-hint.ts";
 import { checkDispatchToken, dispatchTokenOf, invalidTokenResult, logDispatchBinding } from "./dispatch-token.ts";
 import { soleSourceProblems } from "./sole-source-guard.ts";
+import { progressYearQuoteProblems } from "./progress-year-guard.ts";
 import { SELF_CITATION_MESSAGE, selfCitationProblems } from "./self-hosts.ts";
 import { SEARCH_PAGE_GATE, searchPageProblems, strippedNotice, stripSearchPages } from "./search-page-guard.ts";
 import { voteFieldsNotice } from "./candidacy-result.ts";
@@ -499,6 +500,20 @@ export async function handleContribute(
 
   // 媒體不能當唯一出處（#347 第 3 項，協議 1.45.0）：政見與政見進度沒有官方來源時，要兩個不同網站的來源。
   // 門檻表不分來源等級（一律 3），三張 +1 擋不住「整筆只建立在一篇報導上」；交件當下補一個來源最便宜。不算被拒。
+  // 查做了沒（2026-11-30）：「有進度」的原句要逐字出現在指定那一頁，沒有原句整批退（400，不算被拒；落庫端再擋一次）
+  const quoteProblems = await progressYearQuoteProblems(supabase, validation.items);
+  if (quoteProblems.length > 0) {
+    return {
+      status: 400,
+      body: {
+        success: false,
+        error: "quote_not_on_page",
+        message: "有進度的原句沒有逐字出現在你指的那一頁，整批未收；請照 errors 改正後重送，這不算被拒。",
+        errors: quoteProblems.map((q) => ({ path: `items[${q.index}].payload.quote`, message: q.message })),
+      },
+    };
+  }
+
   const soleSource = soleSourceProblems(validation.items);
   if (soleSource.length > 0) {
     try {
