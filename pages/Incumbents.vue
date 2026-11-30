@@ -11,17 +11,19 @@ import { useDeskFilterPanel } from '../composables/useDeskFilterPanel'
 import { useIncumbentLevel } from '../composables/useIncumbentLevel'
 import { usePageHead } from '../composables/usePageHead'
 import { useRegionQuerySync, queryField } from '../composables/useRegionQuerySync'
+import { useSupabase } from '../composables/useSupabase'
 import { ALL_REGIONS } from '../lib/policy-region'
 import { loadIncumbents } from '../lib/incumbents-load'
 import {
   ALL, INCUMBENT_LEVEL_LABELS, INCUMBENT_LINK_QUERY, INCUMBENTS_SUBTITLE, INCUMBENTS_TITLE,
-  countIncumbents, filterIncumbents, groupByLevel, sortIncumbents, toPoliticianCard,
+  countIncumbents, filterIncumbents, groupByLevel, incumbentRowsToShow, sortIncumbents, toPoliticianCard,
   type IncumbentRow,
 } from '../lib/incumbents'
 
 /**
  * 現任人員（2026-11-30）：跟選舉區候選人列表同一種人物卡，只列現任（任期還開著）的縣市長、議員、鄉鎮市長、區長。
- * 縣市沿用全站共用的地區篩選；左欄「分類」在這頁改成「層級」。資料進頁才讀（2 次請求），預渲染只有標題與骨架。
+ * 縣市沿用全站共用的地區篩選；左欄「分類」在這頁改成「層級」。整份名單進頁才讀（2 次請求）；
+ * 預渲染帶標題與縣市長那一組（快照的 incumbentsPreview），整份讀到之後換掉。人數要整份讀到才顯示。
  */
 const { globalRegion, setGlobalRegion } = useGlobalState()
 const { level } = useIncumbentLevel()
@@ -31,7 +33,9 @@ useRegionQuerySync({ routeName: 'incumbents', extra: {
   level: queryField(level, ALL, { allowed: [ALL, ...INCUMBENT_LEVEL_LABELS] as const }),
 } })
 
-const rows = ref<IncumbentRow[]>([])
+const { incumbentsPreview } = useSupabase()
+/** 整份名單；null＝還沒讀到 */
+const rows = ref<IncumbentRow[] | null>(null)
 const loading = ref(true)
 const failed = ref(false)
 
@@ -49,13 +53,14 @@ async function load() {
 }
 onMounted(() => { void load() })
 
-const shown = computed(() => filterIncumbents(rows.value, { region: globalRegion.value, level: level.value }))
+const visible = computed(() => incumbentRowsToShow(rows.value, incumbentsPreview.value))
+const shown = computed(() => filterIncumbents(visible.value, { region: globalRegion.value, level: level.value }))
 const groups = computed(() => groupByLevel(shown.value).map((g) => ({ ...g, people: g.rows.map(toPoliticianCard) })))
 
 // 左欄「層級」方塊格上的人數：看目前縣市；縣市方塊格上的人數：看目前層級
 const counter = {
-  region: (r: string, c: string) => (loading.value || failed.value ? null : countIncumbents(rows.value, { region: r, level: c })),
-  category: (r: string, c: string) => (loading.value || failed.value ? null : countIncumbents(rows.value, { region: r, level: c })),
+  region: (r: string, c: string) => (loading.value || failed.value ? null : countIncumbents(visible.value, { region: r, level: c })),
+  category: (r: string, c: string) => (loading.value || failed.value ? null : countIncumbents(visible.value, { region: r, level: c })),
   unit: '現任',
   suffix: '人',
 }
@@ -104,15 +109,15 @@ usePageHead({
       <RegionCategoryPicker v-model:category="level" category-enabled :category-options="INCUMBENT_LEVEL_LABELS" category-label="層級" :counter="counter" />
 
       <LoadError v-if="failed" inline message="現任名單暫時載入不了" @retry="load" />
-      <div v-else-if="loading" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3" aria-hidden="true">
-        <div v-for="n in 12" :key="n" class="bg-white rounded-xl border border-slate-200 aspect-[3/4] animate-pulse"></div>
-      </div>
-      <template v-else-if="groups.length > 0">
+      <template v-else>
         <PoliticianGrid v-for="g in groups" :key="g.label" :politicians="g.people" :title="g.label" :link-query="INCUMBENT_LINK_QUERY" hide-pledge-count />
+        <div v-if="loading" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3" aria-hidden="true">
+          <div v-for="n in 12" :key="n" class="bg-white rounded-xl border border-slate-200 aspect-[3/4] animate-pulse"></div>
+        </div>
+        <div v-else-if="groups.length === 0" class="text-center py-32 text-slate-400 bg-white rounded-3xl border border-dashed border-slate-300" data-testid="incumbents-empty">
+          <p class="font-bold">這個範圍裡沒有符合的現任人員。</p>
+        </div>
       </template>
-      <div v-else class="text-center py-32 text-slate-400 bg-white rounded-3xl border border-dashed border-slate-300" data-testid="incumbents-empty">
-        <p class="font-bold">這個範圍裡沒有符合的現任人員。</p>
-      </div>
     </div>
   </div>
 </template>
