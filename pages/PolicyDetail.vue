@@ -36,6 +36,7 @@ import { electionRecordFor } from '../lib/election-peers'
 import { candidacyCrumbs, pkLinkFor } from '../lib/election-breadcrumbs'
 import { officeTitles } from '../lib/politician-office'
 import { electionOutcome } from '../lib/candidate-status'
+import { canCheckFulfillment } from '../lib/fulfillment-gate'
 import type { Policy as PolicyT } from '../types'
 import { isElectionVoted, isPostElectionStage, stageBadgeLabel, stageOfPolicy, stageWord } from '../lib/policy-stage'
 import PolicyElements from '../components/PolicyElements.vue'
@@ -216,13 +217,10 @@ const statusText = computed(() => {
  * 連是哪一場選舉都不知道，查不出「兌現了沒有」。
  *
  * 施政中的政見              → 查進度
- * 已投票屆別的競選承諾      → 查兌現情形
- * 未投票或屆別不明的承諾    → 不給按鈕，改說一句為什麼
+ * 已就任的競選承諾          → 查兌現情形
+ * 就任前或屆別不明的承諾    → 不給按鈕（不留灰字）；落選才說一句「未當選」
  */
-const pledgeElectionDone = computed(() => {
-  const d = policyElection.value?.electionDate
-  return isElectionVoted(d)
-})
+const pledgeElectionDone = computed(() => isElectionVoted(policyElection.value?.electionDate))
 /**
  * 落選也不給（2026-09-18）：選輸的人不會去執行這條承諾，「查兌現情形」派出去
  * 只會讓代理跑一趟回報「沒有進度」。campaignResult 在下面才宣告，但 computed 是
@@ -230,16 +228,25 @@ const pledgeElectionDone = computed(() => {
  */
 const canVerify = computed(() => {
   if (campaignResult.value === 'not_elected') return false
-  return !isCampaign.value || pledgeElectionDone.value
+  if (!isCampaign.value) return true
+  // 競選承諾要等本人當選、任期開始才查得到兌現；就任前不給按鈕（2026-11-30）。規則與測試在 lib/fulfillment-gate.ts
+  const eid = policy.value?.electionId
+  const rec = politician.value?.elections?.find((e) => e.electionId === eid)
+  return canCheckFulfillment({
+    isCampaign: true,
+    electionDate: policyElection.value?.electionDate ?? rec?.electionDate,
+    electionType: rec?.electionType ?? rec?.position,
+    candidacyStatus: rec?.candidacyStatus,
+    hasCurrentOfficeForElection: !!politician.value?.offices?.some((o) => o.electionId === eid),
+  })
 })
 const verifyLabel = computed(() => (isCampaign.value ? '查兌現情形' : '查進度'))
 /** 不能查證時，畫面上要講得出原因（而且是使用者能據以行動的那句） */
 const verifyBlockedReason = computed(() => {
   if (canVerify.value) return null
   // 這一格排在按鈕列裡，長句會把整列撐開；為什麼沒有進度，下面卡片已經講完整了
-  if (campaignResult.value === 'not_elected') return '未當選'
-  const d = policyElection.value?.electionDate
-  return d ? `${d} 投票，選後才會有執行進度` : '還沒確認這是哪一場選舉的承諾'
+  // 還沒就任的承諾不留灰字，整顆按鈕都不出現（2026-11-30）；只有落選才說一句
+  return campaignResult.value === 'not_elected' ? '未當選' : null
 })
 
 // 查核履歷徽章：有 status=applied 的紀錄才顯示，點擊平滑捲到履歷區塊
@@ -509,12 +516,12 @@ async function copyCitation() {
       </template>
       <template #actions>
         <div class="flex flex-wrap items-center gap-2 sm:gap-3 ml-0 md:ml-44">
-          <span v-if="!canVerify" data-testid="hero-progress-blocked" :class="[HERO_ACTION_BASE, HERO_ACTION_SIZE, 'bg-white/10 text-white/70 border border-white/20']">
+          <span v-if="!canVerify && verifyBlockedReason" data-testid="hero-progress-blocked" :class="[HERO_ACTION_BASE, HERO_ACTION_SIZE, 'bg-white/10 text-white/70 border border-white/20']">
             <Clock :size="16" /> {{ verifyBlockedReason }}
           </span>
           <!-- 主要動作，保留藍底；尺寸走共用 token，跟旁邊那幾顆一致 -->
           <button
-            v-else
+            v-else-if="canVerify"
             type="button"
             data-testid="hero-progress"
             :disabled="progressRequest.loading.value"
