@@ -99,6 +99,7 @@ const SAMPLES: Array<[string, string, string]> = [
   // 脈絡二期 2b：兩支缺口臂的末段是 8 碼指紋（task_rekey_arms 登記），工作卡鍵去掉指紋
   ["lineage_stances", `auto:lineage_stance_missing:${LIN}:0123abcd`, `auto:lineage_stance_missing:${LIN}`],
   ["lineage_events", `auto:lineage_event_missing:${LIN}:89abcdef`, `auto:lineage_event_missing:${LIN}`],
+  ["progress_year", `auto:progress_year_check:${POL}:2023`, `auto:progress_year_check:${POL}:2023`],
   ["dup", `auto:duplicate_politician:${P1}|${P2}`, `auto:duplicate_politician:${P1}|${P2}`],
   ["placeholder_politicians", `auto:placeholder_politician:${P1}`, `auto:placeholder_politician:${P1}`],
   ["raw:candidacy_source_missing", "auto:candidacy_source_missing:9164", "auto:candidacy_source_missing:9164"],

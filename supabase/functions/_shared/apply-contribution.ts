@@ -905,6 +905,32 @@ async function applyPolicyProgress(supabase: SupabaseLike, row: ContributionRow)
     if (data.length > 1) return { status: "failed", message: `「${p.policy_title}」對到多筆政見，請帶 policy_id` };
     policyId = data[0].id;
   }
+  // 查做了沒（2026-11-30）：先寫判定表（原句落庫守門在 SQL 觸發器：原句必須逐字出現在那一頁），沒過就整筆失敗、政見現況不動
+  const checkVerdict = typeof p.verdict === "string" ? p.verdict : null;
+  if (checkVerdict && int(p.progress_year) !== null) {
+    const { data: living, error: livingError } = await supabase.from("policies").select("id, removed_at").eq("id", policyId).maybeSingle();
+    throwIf(livingError, "policies read");
+    if (!living || living.removed_at) return { status: "failed", message: `政見 ${policyId} 不存在或已被移除，不接受查做了沒` };
+    const { error: recordError } = await supabase.rpc("progress_year_record_check", {
+      p_policy: policyId, p_year: int(p.progress_year), p_verdict: checkVerdict,
+      p_doc: checkVerdict === "has_progress" ? int(p.document_id) : null,
+      p_page: checkVerdict === "has_progress" ? int(p.page_no) : null,
+      p_quote: checkVerdict === "has_progress" ? str(p.quote) : null,
+      p_contribution: row.id,
+    });
+    if (recordError) {
+      if (String((recordError as { message?: string }).message ?? "").includes("無官方出處不收")) {
+        return { status: "failed", message: "無官方出處不收：原句沒有逐字出現在你指的那一頁" };
+      }
+      throwIf(recordError, "progress_year_record_check");
+    }
+    if (checkVerdict !== "has_progress") {
+      return {
+        status: "applied", policy_id: policyId as string,
+        message: checkVerdict === "no_public_progress" ? "已記下：候選頁沒提到（查無公開進度，不代表沒做）" : "已記下：文件讀不到（不代表沒做）",
+      };
+    }
+  }
   const { data: before, error: beforeError } = await supabase.from("policies").select("status, progress, last_updated, removed_at, removed_reason").eq("id", policyId).maybeSingle();
   throwIf(beforeError, "policies read");
   if (!before) return { status: "failed", message: `找不到政見 ${policyId}` };
@@ -2513,7 +2539,7 @@ export const NOT_FOUND_DIRECT_REVIEWER = "system:not-found-direct";
  * 第 n 次的冷卻天數看「這一筆自己的 outcome」那一列的第 n 格，超過格數＝結案、不再派。
  * 跟 SQL 設定表 task_check_ladder_settings 的現值同一份（初值 20261109150000；2026-11-29 not_found 改 30/60/120，20261129060000），confirmed-direct.test.ts 盯著；改數字走 migration 的 UPDATE、這裡要一起改。
  */
-export const CHECK_LADDER_DAYS: Readonly<Record<"not_found" | "confirmed", readonly number[]>> = { not_found: [30, 60, 120], confirmed: [5, 10] };
+export const CHECK_LADDER_DAYS: Readonly<Record<"not_found" | "confirmed", readonly number[]>> = { not_found: [30, 60, 120], confirmed: [30, 60, 120] };
 /** 不套階梯的任務型別（週期性重查、等官方公告；SQL task_check_ladder_exempt 同一份；號次缺口 cand_no* 2026-11-09 起走階梯，20261109190000）：照原本的冷卻（not_found 2 天、進度類第二次起 30 天、confirmed 14 天），不自動結案 */
 export const LADDER_EXEMPT_TASK_TYPES = ["progress_stale", "deadline_due", "not_running_recheck", "roster_check", "candidate_status_stale", "election_result_missing"] as const;
 export function isLadderExempt(taskId: string): boolean {

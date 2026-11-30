@@ -41,10 +41,12 @@ export const isTaskIdShape = (v: unknown): boolean =>
 // election_results（整批補已投票選舉的結果，2026-10-06）：同樣四處一起加
 // cand_numbers（整批補號次，2026-10-30，#781）：同樣四處一起加
 // reassign_candidacy（同名人物接錯、參選紀錄改掛，2026-10-06）：同樣四處一起加
+/** 查做了沒的三種判定（2026-11-30） */
+export const PROGRESS_VERDICTS = ["has_progress", "no_public_progress", "document_unreadable"] as const;
 export const CONTRIBUTION_TYPES = ["politician", "candidacy", "policy", "policy_progress", "correction", "task_suggestion", "no_change", "adjudication", "question_answer", "removal", "roster_check", "merge_politician", "district_seats", "policy_elements", "lineage", "lineage_participants", "lineage_handover", "lineage_link", "party_info", "election_results", "reassign_candidacy", "regional_stat", "cand_numbers", "policy_subtopics", "lineage_status", "lineage_stance", "lineage_event"] as const;
 // 2026-09-18 補上 policy_validity／election_result_missing／candidate_status_stale：這三種早就在派（自動缺口），
 // 清單卻沒跟上，代理用 task_suggestion 提議這三種任務會被擋下來。資料庫的 task_type 是 TEXT、沒有限制，照樣寫得進去。
-export const TASK_TYPES = ["policy_missing", "profile_gap", "policy_source_missing", "progress_stale", "candidacy_source_missing", "audit", "adjudicate", "question", "roster_check", "news_sweep", "fix_disputed", "policy_election_missing", "policy_validity", "election_result_missing", "candidate_status_stale", "duplicate_politician", "duplicate_policy", "not_running_recheck", "legacy_audit", "policy_election_mismatch", "source_mismatch", "term_policy_missing", "profile_detail_gap", "district_seats_missing", "policy_elements_missing", "deadline_due", "lineage_candidate", "handover_missing", "lineage_roles_missing", "lineage_link_candidate", "placeholder_politician", "party_info_missing", "election_results_missing", "candidacy_owner_mismatch", "regional_stat_missing", "avatar_choice", "region_mismatch", "other", "issue_too_broad", "lineage_status_stale", "lineage_stance_missing", "lineage_event_missing"] as const;
+export const TASK_TYPES = ["policy_missing", "profile_gap", "policy_source_missing", "progress_stale", "candidacy_source_missing", "audit", "adjudicate", "question", "roster_check", "news_sweep", "fix_disputed", "policy_election_missing", "policy_validity", "election_result_missing", "candidate_status_stale", "duplicate_politician", "duplicate_policy", "not_running_recheck", "legacy_audit", "policy_election_mismatch", "source_mismatch", "term_policy_missing", "profile_detail_gap", "district_seats_missing", "policy_elements_missing", "deadline_due", "lineage_candidate", "handover_missing", "lineage_roles_missing", "lineage_link_candidate", "placeholder_politician", "party_info_missing", "election_results_missing", "candidacy_owner_mismatch", "regional_stat_missing", "avatar_choice", "region_mismatch", "other", "issue_too_broad", "lineage_status_stale", "lineage_stance_missing", "lineage_event_missing", "progress_year_check"] as const;
 
 /**
  * 地方基本統計（issue #508）：縣市與鄉鎮市區的人口、面積、總預算歲出、65 歲以上比例。
@@ -495,6 +497,28 @@ function validatePayload(type: ContributionType, p: Obj, push: (path: string, me
     case "policy_progress": {
       if (!isUuid(p.policy_id) && !(isStr(p.policy_title, 2, 200) && (isUuid(p.politician_id) || isStr(p.name, 2, 30)))) {
         push("payload.policy_id", "要給 policy_id，或 policy_title＋（politician_id 或 name）");
+      }
+      // 查做了沒（2026-11-30）：帶 progress_year／verdict 就是官方文件核對，「查無公開進度」「文件讀不到」不改政見現況
+      const checkMode = p.progress_year !== undefined || p.verdict !== undefined;
+      if (checkMode) {
+        if (!(isInt(p.progress_year) && p.progress_year >= 2000 && p.progress_year <= 2100)) push("payload.progress_year", "progress_year 必填，西元年（任務 target.progress_year）");
+        if (!oneOf(PROGRESS_VERDICTS, p.verdict)) push("payload.verdict", `verdict 要是 ${PROGRESS_VERDICTS.join("／")} 之一`);
+        if (!isStr(p.note, 10, 3000)) push("payload.note", "說明必填（至少 10 字：看了哪幾頁、做了什麼）");
+        if (p.verdict === "has_progress") {
+          if (!isInt(p.document_id) || p.document_id < 1) push("payload.document_id", "有進度要帶 document_id（候選頁的文件 id）");
+          if (!isInt(p.page_no) || p.page_no < 1) push("payload.page_no", "有進度要帶 page_no（候選頁的頁碼）");
+          if (typeof p.quote !== "string" || [...p.quote.replace(/[\s　]/g, "")].length < 8 || [...p.quote.replace(/[\s　]/g, "")].length > 400) {
+            push("payload.quote", "有進度要帶 quote：那一頁裡逐字抄下的原句（去掉空白後 8～400 字）；沒有原句就不能說有進度");
+          }
+          if (!oneOf(POLICY_STATUSES, p.status)) push("payload.status", `有進度要填 status，要是 ${POLICY_STATUSES.join("／")} 之一`);
+          if (!isDate(p.date)) push("payload.date", "有進度要填事件日期 YYYY-MM-DD");
+          if (p.progress !== undefined && !(isInt(p.progress) && p.progress >= 0 && p.progress <= 100)) push("payload.progress", "要是 0～100 的整數");
+        } else {
+          for (const k of ["document_id", "page_no", "quote"]) {
+            if (p[k] !== undefined && p[k] !== null) push(`payload.${k}`, `${k} 只有 has_progress 才填；查無公開進度與文件讀不到不帶頁與原句`);
+          }
+        }
+        break;
       }
       if (!oneOf(POLICY_STATUSES, p.status)) push("payload.status", `status 必填，要是 ${POLICY_STATUSES.join("／")} 之一`);
       if (p.progress !== undefined && !(isInt(p.progress) && p.progress >= 0 && p.progress <= 100)) push("payload.progress", "要是 0～100 的整數");
