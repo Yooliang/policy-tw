@@ -25,6 +25,9 @@ export interface FocusOffice {
   electionDate?: string | null
 }
 
+/** 退選的那一屆沒有可看的內容，不能當焦點（切換列灰掉、不可點） */
+const usable = (r: FocusRecord): boolean => r.candidacyStatus !== 'withdrawn'
+
 /** 網址參數轉屆別 id：只收正整數字串（陣列取第一個），其餘一律當沒帶 */
 export function parseElectionParam(raw: unknown): number | null {
   const v = Array.isArray(raw) ? raw[0] : raw
@@ -40,23 +43,25 @@ const byNewest = (a: { electionId: number; electionDate?: string | null }, b: { 
  */
 export function defaultFocusId(records: readonly FocusRecord[], offices: readonly FocusOffice[]): number | null {
   if (records.length === 0) return null
-  const recordIds = new Set(records.map((r) => r.electionId))
+  // 退選的屆不當預設；全都退選時才退回看紀錄本身
+  const pool = records.some(usable) ? records.filter(usable) : records
+  const recordIds = new Set(pool.map((r) => r.electionId))
   const open = offices.filter((o) => recordIds.has(o.electionId)).sort(byNewest)
   if (open.length > 0) return open[0].electionId
-  return [...records].sort(byNewest)[0].electionId
+  return [...pool].sort(byNewest)[0].electionId
 }
 
 /** 焦點屆別：參數有效（這個人真的參選過那一屆）就用參數，無效或沒帶就用預設 */
 export function resolveFocusId(param: unknown, records: readonly FocusRecord[], offices: readonly FocusOffice[]): number | null {
   const want = parseElectionParam(param)
-  if (want !== null && records.some((r) => r.electionId === want)) return want
+  if (want !== null && records.some((r) => r.electionId === want && usable(r))) return want
   return defaultFocusId(records, offices)
 }
 
 /** 參數有帶且有效（標題要帶屆別、切換列要把它標成目前這一屆都看這個，而不是預設） */
 export function isExplicitFocus(param: unknown, records: readonly FocusRecord[]): boolean {
   const want = parseElectionParam(param)
-  return want !== null && records.some((r) => r.electionId === want)
+  return want !== null && records.some((r) => r.electionId === want && usable(r))
 }
 
 const yearOf = (r: { electionId: number; electionDate?: string | null }): string =>
@@ -81,22 +86,85 @@ export interface FocusChip {
   current: boolean
   /** 點下去要放的參數：預設那一屆不帶參數，網址保持乾淨 */
   param: string | undefined
+  /** 灰色、不可點：這個人那一屆沒參選或已退選（格子仍佔位，不讓人以為資料不見了） */
+  disabled: boolean
 }
 
-/** 切換列：每一屆參選紀錄一顆（同一屆只一顆），舊的在左；少於兩屆就不需要切換，回空陣列 */
-export function focusChips(records: readonly FocusRecord[], offices: readonly FocusOffice[], focusId: number | null): FocusChip[] {
+/** 已知的定期改選（用來替沒參選的屆佔位） */
+export interface FocusElection {
+  electionId: number
+  electionDate?: string | null
+}
+
+/** 沒有可看內容的那一屆的字：「2026 未參選」「2026 已退選」 */
+export function absentLabel(el: FocusElection, rec: FocusRecord | undefined): string {
+  return [yearOf(el), rec?.candidacyStatus === 'withdrawn' ? '已退選' : '未參選'].filter(Boolean).join(' ')
+}
+
+/** 同一個四年週期才佔位：地方選舉（2022、2026）的人不被 2024 的總統立委選舉佔格；兩種都參選過的兩邊都佔 */
+function sameCycle(e: FocusElection, records: readonly FocusRecord[]): boolean {
+  const y = Number(yearOf(e))
+  if (!y) return true
+  return records.some((r) => Number(yearOf(r)) % 4 === y % 4)
+}
+
+/**
+ * 切換列：固定出現。每一屆參選紀錄一顆；已知的定期改選裡，投票日不早於他最早一屆參選的，
+ * 沒有紀錄就佔位寫「2026 未參選」、退選寫「2026 已退選」，灰色不可點。舊的在左。
+ * 少於兩格就不需要切換，回空陣列。
+ */
+export function focusChips(
+  records: readonly FocusRecord[],
+  offices: readonly FocusOffice[],
+  focusId: number | null,
+  elections: readonly FocusElection[] = [],
+): FocusChip[] {
   const seen = new Set<number>()
   const uniq = records.filter((r) => (seen.has(r.electionId) ? false : (seen.add(r.electionId), true)))
-  if (uniq.length < 2) return []
+  const oldest = [...uniq].sort(byNewest).at(-1)
+  const placeholders = oldest
+    ? elections.filter((e) => !seen.has(e.electionId) && byNewest(e, oldest) <= 0 && sameCycle(e, uniq))
+    : []
   const def = defaultFocusId(records, offices)
   const hasOpen = offices.some((o) => o.electionId === def)
-  return [...uniq].sort((a, b) => byNewest(b, a)).map((r) => ({
-    electionId: r.electionId,
-    label: focusLabel(r),
-    active: r.electionId === focusId,
-    current: hasOpen && r.electionId === def,
-    param: r.electionId === def ? undefined : String(r.electionId),
+  const real: FocusChip[] = uniq.map((r) => {
+    const off = !usable(r)
+    const el = elections.find((e) => e.electionId === r.electionId) ?? r
+    return {
+      electionId: r.electionId,
+      label: off ? absentLabel(el, r) : focusLabel(r),
+      active: !off && r.electionId === focusId,
+      current: !off && hasOpen && r.electionId === def,
+      param: off || r.electionId === def ? undefined : String(r.electionId),
+      disabled: off,
+    }
+  })
+  const absent: FocusChip[] = placeholders.map((e) => ({
+    electionId: e.electionId, label: absentLabel(e, undefined), active: false, current: false, param: undefined, disabled: true,
   }))
+  const all = [...real, ...absent]
+  if (all.length < 2) return []
+  const dateOf = (c: FocusChip) => [...uniq, ...placeholders].find((x) => x.electionId === c.electionId)!
+  return all.sort((a, b) => byNewest(dateOf(b), dateOf(a)))
+}
+
+/**
+ * 網址指定的那一屆這個人沒參選／已退選時的提示（退回現職那一屆後顯示在切換列下）；參數沒帶或有效回空字串。
+ * 例：「2026 未參選，改顯示 2022 任內」。
+ */
+export function focusFallbackNotice(
+  param: unknown,
+  records: readonly FocusRecord[],
+  elections: readonly FocusElection[],
+  focusId: number | null,
+): string {
+  const want = parseElectionParam(param)
+  if (want === null || isExplicitFocus(param, records)) return ''
+  const rec = records.find((r) => r.electionId === want)
+  const el = elections.find((e) => e.electionId === want) ?? rec
+  const now = focusId === null ? undefined : records.find((r) => r.electionId === focusId)
+  const what = el ? absentLabel(el, rec) : '沒有這一屆的參選紀錄'
+  return now ? `${what}，改顯示 ${focusLabel(now)}` : what
 }
 
 export interface OtherTermSummary {

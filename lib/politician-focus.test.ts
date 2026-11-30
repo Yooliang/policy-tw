@@ -4,7 +4,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import {
   defaultFocusId, focusChips, focusEnabled, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus,
-  keepInFocus, otherTermSummaries, parseElectionParam, politicianLink, resolveFocusId,
+  keepInFocus, otherTermSummaries, focusFallbackNotice, parseElectionParam, politicianLink, resolveFocusId,
 } from "./politician-focus.ts";
 
 // 2022 當選（現任）、2026 參選
@@ -87,4 +87,40 @@ Deno.test("標題與連結", () => {
   assertEquals(politicianLink("p1", 2022, true), "/politician/p1?election=2022");
   assertEquals(politicianLink("p1", 2022, false), "/politician/p1");
   assertEquals(politicianLink("p1", null, true), "/politician/p1");
+});
+
+// 已知的定期改選：2018、2022、2026；他 2022 當選、2026 沒參選
+const known = [
+  { electionId: 2018, electionDate: "2018-11-24" },
+  { electionId: 2024, electionDate: "2024-01-13" },
+  { electionId: 2022, electionDate: "2022-11-26" },
+  { electionId: 2026, electionDate: "2026-11-28" },
+];
+const only2022 = [records[0]];
+
+Deno.test("沒參選那屆：切換列仍佔位，寫「2026 未參選」，灰色不可點；比他最早參選還早、或不同四年週期（2024）的屆不佔位", () => {
+  const chips = focusChips(only2022, offices, 2022, known);
+  assertEquals(chips.map((c) => c.label), ["2022 任內", "2026 未參選"]);
+  assertEquals(chips.map((c) => c.disabled), [false, true]);
+  assertEquals(chips[1].param, undefined);
+});
+
+Deno.test("退選那屆：寫「2026 已退選」、不可點、不當預設", () => {
+  const withdrawn = [records[0], { electionId: 2026, electionDate: "2026-11-28", candidacyStatus: "withdrawn" }];
+  const chips = focusChips(withdrawn, offices, 2022, known);
+  assertEquals(chips.map((c) => c.label), ["2022 任內", "2026 已退選"]);
+  assertEquals(chips.map((c) => c.disabled), [false, true]);
+  assertEquals(resolveFocusId("2026", withdrawn, offices), 2022);
+  assertEquals(defaultFocusId([withdrawn[1]], []), 2026); // 全都退選才退回看紀錄本身
+  assertEquals(isExplicitFocus("2026", withdrawn), false);
+});
+
+Deno.test("沒參選那屆帶參數：退回現職並給提示；有效參數與沒帶不出提示", () => {
+  assertEquals(resolveFocusId("2026", only2022, offices), 2022);
+  assertEquals(focusFallbackNotice("2026", only2022, known, 2022), "2026 未參選，改顯示 2022 任內");
+  assertEquals(focusFallbackNotice("2022", only2022, known, 2022), "");
+  assertEquals(focusFallbackNotice(undefined, only2022, known, 2022), "");
+  assertEquals(focusFallbackNotice("1999", only2022, known, 2022), "沒有這一屆的參選紀錄，改顯示 2022 任內");
+  const withdrawn = [records[0], { electionId: 2026, electionDate: "2026-11-28", candidacyStatus: "withdrawn" }];
+  assertEquals(focusFallbackNotice("2026", withdrawn, known, 2022), "2026 已退選，改顯示 2022 任內");
 });

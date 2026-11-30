@@ -41,7 +41,7 @@ import { isPostElectionStage, stageOfPolicy, taipeiToday } from '../lib/policy-s
 import { isPledge } from '../lib/pledge-origin'
 import { candidacyCrumbs } from '../lib/election-breadcrumbs'
 import { candidacyBadge, candidacyNote, officeTitles, pastTermItems } from '../lib/politician-office'
-import { focusChips, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus, keepInFocus, otherTermSummaries, resolveFocusId } from '../lib/politician-focus'
+import { focusChips, focusFallbackNotice, focusLabel, focusTitle, foldedFromFocus, isExplicitFocus, keepInFocus, otherTermSummaries, resolveFocusId } from '../lib/politician-focus'
 import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
@@ -249,7 +249,10 @@ const focusOffices = computed(() => politician.value?.offices ?? [])
 const focusParam = computed(() => (FOCUS_ON && focusMounted.value ? route.query.election : undefined))
 const focusId = computed<number | null>(() => (FOCUS_ON && focusMounted.value ? resolveFocusId(focusParam.value, focusRecords.value, focusOffices.value) : null))
 const focusRecord = computed(() => (focusId.value === null ? undefined : focusRecords.value.find((r) => r.electionId === focusId.value)))
-const focusBar = computed(() => (focusId.value === null ? [] : focusChips(focusRecords.value, focusOffices.value, focusId.value)))
+const focusElections = computed(() => regularElections.value.map((e) => ({ electionId: e.id, electionDate: e.electionDate })))
+const focusBar = computed(() => (focusId.value === null ? [] : focusChips(focusRecords.value, focusOffices.value, focusId.value, focusElections.value)))
+// 網址指定的那一屆沒參選／已退選：退回現職那一屆，並在切換列下說明
+const focusNotice = computed(() => (focusId.value === null ? '' : focusFallbackNotice(focusParam.value, focusRecords.value, focusElections.value, focusId.value)))
 // 標題帶屆別只在網址明確指定那一屆時（預設那一屆維持現行標題）
 const focusHeadLabel = computed(() => (focusId.value !== null && isExplicitFocus(focusParam.value, focusRecords.value) && focusRecord.value ? focusLabel(focusRecord.value) : ''))
 function pickFocus(param: string | undefined): void {
@@ -649,10 +652,12 @@ usePageHead({
                 :key="chip.electionId"
                 type="button"
                 :aria-pressed="chip.active"
-                :class="`px-3 py-1.5 rounded-full text-sm font-bold border transition-all ${chip.active ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-violet-50 hover:text-violet-700'}`"
+                :disabled="chip.disabled"
+                :class="`px-3 py-1.5 rounded-full text-sm font-bold border transition-all ${chip.disabled ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed' : chip.active ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-violet-50 hover:text-violet-700'}`"
                 @click="pickFocus(chip.param)"
               >{{ chip.label }}<span v-if="chip.current" class="ml-1 text-xs font-medium opacity-80">現職</span></button>
             </div>
+            <p v-if="focusNotice" class="mt-2 text-sm text-amber-700" data-testid="focus-notice">{{ focusNotice }}</p>
             <ul v-if="otherTerms.length" class="mt-3 space-y-1.5 text-sm text-slate-600" data-testid="focus-other-terms">
               <li v-for="o in otherTerms" :key="o.electionId">
                 <button type="button" class="font-medium text-violet-700 hover:underline" :aria-expanded="!!otherTermOpen[o.electionId]" @click="otherTermOpen = { ...otherTermOpen, [o.electionId]: !otherTermOpen[o.electionId] }">{{ o.text }}（{{ otherTermOpen[o.electionId] ? '收起' : '展開' }}）</button>
