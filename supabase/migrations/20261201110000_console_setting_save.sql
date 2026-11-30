@@ -704,9 +704,8 @@ LANGUAGE sql IMMUTABLE AS $spec$
    {
     "name": "regions",
     "type": "text_list",
-    "label": "只查哪些縣市（空白＝全部）",
+    "label": "只查哪些縣市（留空＝全部；空清單＝一個都不查）",
     "nullable": true,
-    "min_items": 1,
     "max_items": 30
    }
   ]
