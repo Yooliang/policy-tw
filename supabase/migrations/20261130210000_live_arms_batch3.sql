@@ -413,7 +413,7 @@ COMMENT ON FUNCTION dispatch_gap_recompute_withdrawn_filing(TEXT[]) IS '20261130
 COMMENT ON FUNCTION dispatch_gap_recompute_career_sources(TEXT[]) IS '20261130210000：career_sources 的按鍵版（鍵＝task_id），本體同 contribution_auto_tasks_career_sources()、只多一行 [KEY] 鍵過濾。';
 
 -- ------------------------------------------------------------
--- 3. 觸發器函式 dispatch_gap_on_change_cb()：以 20261130105000 版為底，擴充五支新臂的來源（不另建函式）
+-- 3. 觸發器函式 dispatch_gap_on_change_cb()：以 20261130190000 版為底（第一批加第二批），擴充五支新臂的來源（不另建函式）
 --    入列單位（單位鍵＝task_id）：
 --    · policies：原有三支；另外該政見的 policy_elements（標題、狀態、屆別、移除、人物）與 deadline_due（再加進度）
 --    · politician_elections：核心欄位變了時，該人該屆每條未移除政見的 policy_elements、deadline_due（當選、落選、退選、選舉別、縣市都會換面）；
@@ -442,6 +442,7 @@ DECLARE
   v_pm    BOOLEAN := true;
   v_pv    BOOLEAN := true;
   v_pe    BOOLEAN := true;
+  v_mp    BOOLEAN := true;
   v_pl    BOOLEAN := true;
   v_dl    BOOLEAN := true;
   v_core  BOOLEAN := true;
@@ -466,17 +467,24 @@ BEGIN
       SELECT EXISTS (SELECT 1 FROM unnest(v_cols) c WHERE v_old -> c IS DISTINCT FROM v_new -> c) INTO v_pv;
       v_cols := ARRAY['title', 'status', 'proposed_date', 'election_id', 'removed_at', 'politician_id'];
       SELECT EXISTS (SELECT 1 FROM unnest(v_cols) c WHERE v_old -> c IS DISTINCT FROM v_new -> c) INTO v_pe;
+      v_cols := ARRAY['politician_id', 'removed_at', 'election_id', 'status', 'origin', 'category'];
+      SELECT EXISTS (SELECT 1 FROM unnest(v_cols) c WHERE v_old -> c IS DISTINCT FROM v_new -> c) INTO v_mp;
       v_cols := ARRAY['title', 'status', 'election_id', 'removed_at', 'politician_id'];
       SELECT EXISTS (SELECT 1 FROM unnest(v_cols) c WHERE v_old -> c IS DISTINCT FROM v_new -> c) INTO v_pl;
       v_cols := ARRAY['title', 'status', 'progress', 'election_id', 'removed_at', 'politician_id'];
       SELECT EXISTS (SELECT 1 FROM unnest(v_cols) c WHERE v_old -> c IS DISTINCT FROM v_new -> c) INTO v_dl;
-      IF NOT (v_pm OR v_pv OR v_pe OR v_pl OR v_dl) THEN
+      IF NOT (v_pm OR v_pv OR v_pe OR v_mp OR v_pl OR v_dl) THEN
         RETURN NULL;
       END IF;
     END IF;
     IF v_pm THEN
       FOR v_t IN SELECT DISTINCT x FROM unnest(ARRAY[v_new ->> 'politician_id', v_old ->> 'politician_id']) x WHERE x IS NOT NULL LOOP
         PERFORM dispatch_gap_enqueue('raw:policy_missing', 'auto:policy_missing:' || v_t, v_kind);
+      END LOOP;
+    END IF;
+    IF v_mp THEN
+      FOR v_t IN SELECT DISTINCT x FROM unnest(ARRAY[v_new ->> 'politician_id', v_old ->> 'politician_id']) x WHERE x IS NOT NULL LOOP
+        PERFORM dispatch_gap_enqueue('mayor_policies', 'auto:policy_missing:' || v_t, v_kind);
       END LOOP;
     END IF;
     IF v_pv THEN
@@ -503,11 +511,26 @@ BEGIN
       END IF;
     END IF;
     v_cur := campaign_election_id();
-    IF v_core AND ((v_new ->> 'election_id')::INTEGER IS NOT DISTINCT FROM v_cur OR (v_old ->> 'election_id')::INTEGER IS NOT DISTINCT FROM v_cur) THEN
+    IF (v_new ->> 'election_id')::INTEGER IS NOT DISTINCT FROM v_cur OR (v_old ->> 'election_id')::INTEGER IS NOT DISTINCT FROM v_cur THEN
       FOR v_t IN SELECT DISTINCT x FROM unnest(ARRAY[v_new ->> 'politician_id', v_old ->> 'politician_id']) x WHERE x IS NOT NULL LOOP
-        PERFORM dispatch_gap_enqueue('raw:profile_gap', 'auto:profile_gap:' || v_t, v_kind);
-        PERFORM dispatch_gap_enqueue('raw:policy_missing', 'auto:policy_missing:' || v_t, v_kind);
+        IF v_core THEN
+          PERFORM dispatch_gap_enqueue('raw:profile_gap', 'auto:profile_gap:' || v_t, v_kind);
+          PERFORM dispatch_gap_enqueue('raw:policy_missing', 'auto:policy_missing:' || v_t, v_kind);
+          PERFORM dispatch_gap_enqueue('mayor_policies', 'auto:policy_missing:' || v_t, v_kind);
+        END IF;
+        IF v_core OR v_src THEN
+          PERFORM dispatch_gap_enqueue('raw:candidacy_source_missing', 'auto:candidacy_source_missing:' || v_t, v_kind);
+        END IF;
       END LOOP;
+    END IF;
+    -- 空白或可能參選（新或舊任一邊）：candidate_status_stale 這一筆
+    IF v_core AND ((v_new IS NOT NULL AND ((v_new ->> 'candidacy_status') IS NULL OR (v_new ->> 'candidacy_status') = 'considering'))
+                   OR (v_old IS NOT NULL AND ((v_old ->> 'candidacy_status') IS NULL OR (v_old ->> 'candidacy_status') = 'considering'))) THEN
+      PERFORM dispatch_gap_enqueue('raw:candidate_status_stale', 'auto:candidate_status_stale:' || (v_row ->> 'id'), v_kind);
+    END IF;
+    -- 退選（新或舊任一邊）：not_running 這一筆
+    IF (v_core OR v_src OR v_nr) AND ((v_new ->> 'candidacy_status') = 'withdrawn' OR (v_old ->> 'candidacy_status') = 'withdrawn') THEN
+      PERFORM dispatch_gap_enqueue('not_running', 'auto:not_running_recheck:' || (v_row ->> 'id'), v_kind);
     END IF;
     -- 這人這一屆的每條未移除政見：當選、落選、退選、選舉別、縣市換了，政見要素與期限的列都會換面（新舊兩組人與屆都看）
     IF v_core THEN
@@ -530,12 +553,25 @@ BEGIN
     IF EXISTS (SELECT 1 FROM politician_elections pe WHERE pe.politician_id = (v_row ->> 'id')::UUID AND pe.election_id = v_cur) THEN
       PERFORM dispatch_gap_enqueue('raw:profile_gap', 'auto:profile_gap:' || (v_row ->> 'id'), v_kind);
       PERFORM dispatch_gap_enqueue('raw:policy_missing', 'auto:policy_missing:' || (v_row ->> 'id'), v_kind);
+      PERFORM dispatch_gap_enqueue('raw:candidacy_source_missing', 'auto:candidacy_source_missing:' || (v_row ->> 'id'), v_kind);
+      PERFORM dispatch_gap_enqueue('mayor_policies', 'auto:policy_missing:' || (v_row ->> 'id'), v_kind);
     END IF;
     v_name := (v_old -> 'name' IS DISTINCT FROM v_new -> 'name') OR (v_old -> 'region' IS DISTINCT FROM v_new -> 'region');
     IF v_name THEN
       FOR v_t IN SELECT p.id::TEXT FROM policies p WHERE p.politician_id = (v_row ->> 'id')::UUID AND p.removed_at IS NULL LOOP
         PERFORM dispatch_gap_enqueue('raw:policy_validity', 'auto:policy_validity:' || v_t, v_kind);
         PERFORM dispatch_gap_enqueue('raw:policy_election_missing', 'auto:policy_election_missing:' || v_t, v_kind);
+      END LOOP;
+      FOR v_t IN SELECT pe.id::TEXT FROM politician_elections pe
+                  WHERE pe.politician_id = (v_row ->> 'id')::UUID AND (pe.candidacy_status IS NULL OR pe.candidacy_status = 'considering') LOOP
+        PERFORM dispatch_gap_enqueue('raw:candidate_status_stale', 'auto:candidate_status_stale:' || v_t, v_kind);
+      END LOOP;
+    END IF;
+    -- 第二批：姓名、縣市或併入別人變了，他每一筆退選的 not_running
+    IF v_name OR (v_old -> 'merged_into' IS DISTINCT FROM v_new -> 'merged_into') THEN
+      FOR v_t IN SELECT pe.id::TEXT FROM politician_elections pe
+                  WHERE pe.politician_id = (v_row ->> 'id')::UUID AND pe.candidacy_status = 'withdrawn' LOOP
+        PERFORM dispatch_gap_enqueue('not_running', 'auto:not_running_recheck:' || v_t, v_kind);
       END LOOP;
     END IF;
     -- 第三批：姓名、政黨、縣市、併入別人，會改這人每條政見、學經歷與退選紀錄的列
@@ -600,6 +636,8 @@ BEGIN
     PERFORM dispatch_gap_enqueue('raw:profile_gap', '*', v_kind);
     PERFORM dispatch_gap_enqueue('raw:policy_missing', '*', v_kind);
     PERFORM dispatch_gap_enqueue('raw:policy_election_missing', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('raw:candidacy_source_missing', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('mayor_policies', '*', v_kind);
     PERFORM dispatch_gap_enqueue('policy_elements', '*', v_kind);
     PERFORM dispatch_gap_enqueue('deadline_due', '*', v_kind);
     PERFORM dispatch_gap_enqueue('withdrawn_filing', '*', v_kind);
@@ -607,12 +645,16 @@ BEGIN
   ELSIF TG_TABLE_NAME = 'regions' THEN
     PERFORM dispatch_gap_enqueue('raw:profile_gap', '*', v_kind);
     PERFORM dispatch_gap_enqueue('raw:policy_missing', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('raw:candidacy_source_missing', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('raw:candidate_status_stale', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('not_running', '*', v_kind);
     PERFORM dispatch_gap_enqueue('policy_elements', '*', v_kind);
     PERFORM dispatch_gap_enqueue('withdrawn_filing', '*', v_kind);
 
   ELSIF TG_TABLE_NAME = 'activity_rules' THEN
     IF COALESCE(v_new ->> 'activity', '') = 'mayor_policies' OR COALESCE(v_old ->> 'activity', '') = 'mayor_policies' THEN
       PERFORM dispatch_gap_enqueue('raw:policy_missing', '*', 'config');
+      PERFORM dispatch_gap_enqueue('mayor_policies', '*', 'config');
     END IF;
     IF COALESCE(v_new ->> 'activity', '') = 'policy_elements' OR COALESCE(v_old ->> 'activity', '') = 'policy_elements' THEN
       PERFORM dispatch_gap_enqueue('policy_elements', '*', 'config');
@@ -621,13 +663,34 @@ BEGIN
       PERFORM dispatch_gap_enqueue('regional_stats_missing', '*', 'config');
     END IF;
 
+  ELSIF TG_TABLE_NAME = 'roster_check_scope' THEN
+    PERFORM dispatch_gap_enqueue('raw:candidate_status_stale', '*', v_kind);
+    PERFORM dispatch_gap_enqueue('not_running', '*', v_kind);
+
+  ELSIF TG_TABLE_NAME = 'election_milestones' THEN
+    IF COALESCE(v_new ->> 'kind', '') = 'list_published' OR COALESCE(v_old ->> 'kind', '') = 'list_published' THEN
+      PERFORM dispatch_gap_enqueue('raw:candidacy_source_missing', '*', v_kind);
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'edit_history' THEN
+    -- 觸發器的 WHEN 已限定參選紀錄的 withdrawn_after_filing 欄
+    IF (v_row ->> 'record_id') ~ '^[0-9]+$' THEN
+      PERFORM dispatch_gap_enqueue('not_running', 'auto:not_running_recheck:' || (v_row ->> 'record_id'), v_kind);
+    END IF;
+
   ELSIF TG_TABLE_NAME = 'verification_sources' THEN
     PERFORM dispatch_gap_enqueue('withdrawn_filing', '*', v_kind);
 
   ELSIF TG_TABLE_NAME = 'contributions' THEN
     -- 觸發器的 WHEN 已限定五支臂用得到的型別；更新時新舊兩邊的鍵都入
     v_ct := v_row ->> 'contribution_type';
-    IF v_ct = 'policy_elements' THEN
+    IF v_ct = 'policy' THEN
+      -- 第二批：等票的政見交件，更新時新舊兩邊的人物都入
+      FOR v_t IN SELECT DISTINCT x FROM unnest(ARRAY[v_new -> 'payload' ->> 'politician_id', v_old -> 'payload' ->> 'politician_id']) x
+                  WHERE x ~ '^[0-9a-fA-F-]{36}$' LOOP
+        PERFORM dispatch_gap_enqueue('mayor_policies', 'auto:policy_missing:' || v_t, v_kind);
+      END LOOP;
+    ELSIF v_ct = 'policy_elements' THEN
       FOR v_t IN SELECT DISTINCT x FROM unnest(ARRAY[v_new -> 'payload' ->> 'policy_id', v_old -> 'payload' ->> 'policy_id']) x
                   WHERE x ~ '^[0-9a-fA-F-]{36}$' LOOP
         PERFORM dispatch_gap_enqueue('policy_elements', 'auto:policy_elements_missing:' || v_t, v_kind);
@@ -663,7 +726,7 @@ COMMENT ON FUNCTION dispatch_gap_on_change_cb() IS '20261130210000：候選人�
 REVOKE ALL ON FUNCTION dispatch_gap_on_change_cb() FROM PUBLIC, anon, authenticated;
 
 -- ------------------------------------------------------------
--- 4. 日期翻轉（以 20261130105000 版為底，多補三處）：不新增排程，沿用既有 cron
+-- 4. 日期翻轉（以 20261130190000 版為底，多補三處）：不新增排程，沿用既有 cron
 --    · 投票日前後：當選者的政見要素要投完票才派、競選承諾的期限要投完票才問、退選者已投票換一套說明——都不是任何一筆資料的變更
 --    · 選舉公報上架日前後：政見要素的線索網址從「公報出版前」換成公報入口
 --    · 達成期限日前後：期限日過了的那幾條政見才進 deadline_due，用按鍵事件補（不必整臂）
@@ -684,6 +747,10 @@ BEGIN
     PERFORM dispatch_gap_enqueue_reg('raw:policy_missing', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('raw:policy_election_missing', '*', 'date_flip');
     -- <<< 候選人基本檢查
+    -- >>> 第二批（20261130190000）：當屆換屆，參選紀錄缺來源（候選狀態詞）與縣市長政見件數整個換面
+    PERFORM dispatch_gap_enqueue_reg('raw:candidacy_source_missing', '*', 'date_flip');
+    PERFORM dispatch_gap_enqueue_reg('mayor_policies', '*', 'date_flip');
+    -- <<< 第二批
     -- >>> 第三批（20261130210000）：投票日前後換面
     PERFORM dispatch_gap_enqueue_reg('policy_elements', '*', 'date_flip');
     PERFORM dispatch_gap_enqueue_reg('deadline_due', '*', 'date_flip');
@@ -696,6 +763,12 @@ BEGIN
     PERFORM dispatch_gap_enqueue_reg('roster_villages', '*', 'date_flip');
     v_n := 1;
   END IF;
+  -- >>> 第二批（20261130190000）：名單公告日（list_published 里程碑）前後，已登記的人的候選狀態詞翻面
+  IF EXISTS (SELECT 1 FROM election_milestones_all m WHERE m.kind = 'list_published' AND m.on_date BETWEEN CURRENT_DATE - 2 AND CURRENT_DATE + 1) THEN
+    PERFORM dispatch_gap_enqueue_reg('raw:candidacy_source_missing', '*', 'date_flip');
+    v_n := 1;
+  END IF;
+  -- <<< 第二批
   -- >>> 第三批（20261130210000）：公報上架日前後，政見要素的線索網址換面
   IF EXISTS (SELECT 1 FROM elections e
               WHERE e.bulletin_published_on BETWEEN LEAST(CURRENT_DATE, activity_today()) - 2 AND GREATEST(CURRENT_DATE, activity_today()) + 1) THEN

@@ -27,6 +27,8 @@ const PR2 = await read("20261126180000_dispatch_gaps_phase0b.sql");
 const SAMPLE = await read("20261127044115_dispatch_gap_compare_diff_sample.sql");
 const SET_MODE = fnText(await read("20261128070000_roster_helper_live.sql"), "dispatch_gap_set_mode");
 const B1 = await read(B1_NAME);
+const B2_NAME = "20261130190000_live_arms_batch2.sql";
+const B2 = await read(B2_NAME);
 const MIG = await read(MIG_NAME);
 
 /** 五支臂：臂名、臂函式（＝整表版）、按鍵版、鍵前綴 */
@@ -38,7 +40,8 @@ const ARMS = [
   { arm: "career_sources", full: "contribution_auto_tasks_career_sources", keyed: "dispatch_gap_recompute_career_sources" },
 ];
 const B1_ARMS = ["policy_missing", "profile_gap", "policy_validity", "policy_election_missing"].map((a) => `raw:${a}`);
-const ARM_NAMES = [...B1_ARMS, ...ARMS.map((a) => a.arm)];
+const B2_ARMS = ["raw:candidacy_source_missing", "raw:candidate_status_stale", "not_running", "mayor_policies"];
+const ARM_NAMES = [...B1_ARMS, ...B2_ARMS, ...ARMS.map((a) => a.arm)];
 
 /** migrations 裡某支函式在 limitBefore 之前最後一次的定義與所在檔 */
 async function latestBefore(name: string, limitBefore: string): Promise<{ file: string; text: string }> {
@@ -54,6 +57,8 @@ async function latestBefore(name: string, limitBefore: string): Promise<{ file: 
   assert(found, `找不到 ${name}`);
   return found;
 }
+const NR_FN = await latestBefore("contribution_auto_tasks_not_running", MIG_NAME);
+const MP_FN = await latestBefore("contribution_auto_tasks_mayor_policies", MIG_NAME);
 const ARM_FNS = new Map<string, string>();
 for (const a of ARMS) ARM_FNS.set(a.arm, (await latestBefore(a.full, MIG_NAME)).text);
 
@@ -99,12 +104,12 @@ Deno.test("A3 檔頭：lock_timeout 10s、不新增排程、寫明回滾與每�
 });
 
 Deno.test("A4 擴充後的觸發器函式保留第一批的每一行入列；日期翻轉函式保留前一版的每一行", () => {
-  const b1cb = fnText(B1, "dispatch_gap_on_change_cb");
+  const b1cb = fnText(B2, "dispatch_gap_on_change_cb");
   const newCb = fnText(MIG, "dispatch_gap_on_change_cb");
   for (const l of b1cb.split("\n").filter((x) => x.includes("dispatch_gap_enqueue("))) {
     assert(newCb.includes(l.trim()), `觸發器函式少了第一批的這行：${l.trim()}`);
   }
-  const b1flip = fnText(B1, "dispatch_gap_date_flip_roster");
+  const b1flip = fnText(B2, "dispatch_gap_date_flip_roster");
   const newFlip = fnText(MIG, "dispatch_gap_date_flip_roster");
   for (const l of b1flip.split("\n").filter((x) => x.includes("dispatch_gap_enqueue_reg("))) {
     assert(newFlip.includes(l.trim()), `日期翻轉少了前一版的這行：${l.trim()}`);
@@ -140,6 +145,7 @@ CREATE TABLE activity_rules (id SERIAL PRIMARY KEY, activity TEXT, params JSONB,
 CREATE TABLE roster_check_scope (election_id INTEGER, election_type TEXT, registration_closed_on DATE, list_announced_on DATE);
 CREATE TABLE election_milestones (id SERIAL PRIMARY KEY, election_id INTEGER, kind TEXT, election_type TEXT, on_date DATE);
 CREATE VIEW election_milestones_all AS SELECT election_id, kind, election_type, on_date FROM election_milestones;
+CREATE TABLE edit_history (id BIGSERIAL PRIMARY KEY, table_name TEXT, record_id TEXT, field TEXT, reverted_at TIMESTAMPTZ);
 CREATE TABLE contributions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), contribution_type TEXT, status TEXT, payload JSONB, applied_policy_id UUID, task_id TEXT, applied_politician_id UUID, applied_at TIMESTAMPTZ);
 CREATE TABLE policy_elements (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), policy_id UUID NOT NULL, element TEXT NOT NULL, stated BOOLEAN NOT NULL, text TEXT, deadline_date DATE, source_url TEXT, source_locator TEXT, UNIQUE (policy_id, element));
 CREATE TABLE tracking_logs (id SERIAL PRIMARY KEY, policy_id UUID NOT NULL, date DATE NOT NULL);
@@ -160,6 +166,8 @@ ${fnText(await read("20261011300000_campaign_election_arms.sql"), "regular_elect
 ${fnText(await read("20261019110000_pledge_gap_2026.sql"), "is_campaign_pledge")}
 ${fnText(await read("20260925000003_current_position_election_name.sql"), "current_position_missing")}
 ${fnText(await read("20261007110000_sources_stage2b_read_side.sql"), "policy_primary_url")}
+${NR_FN.text}
+${MP_FN.text}
 CREATE TABLE dispatch_gap_arms (arm TEXT PRIMARY KEY, mode TEXT NOT NULL DEFAULT 'off', updated_at TIMESTAMPTZ DEFAULT now(), note TEXT);
 INSERT INTO dispatch_gap_arms (arm, mode) SELECT unnest(ARRAY[${ARM_NAMES.map((n) => `'${n}'`).join(",")}]), 'off';
 CREATE FUNCTION activity_arm_names() RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$ SELECT ARRAY[${ARM_NAMES.map((n) => `'${n}'`).join(",")}]::TEXT[] $$;
@@ -293,6 +301,7 @@ async function migratedDb(): Promise<PGlite> {
   await db.exec(FIXTURE);
   await db.exec("SET check_function_bodies = off");
   await db.exec(B1);
+  await db.exec(B2);
   await db.exec(MIG);
   return db;
 }
@@ -305,6 +314,11 @@ async function assertSynced(db: PGlite, step: string) {
   await db.exec("SELECT dispatch_gap_drain(1000)");
   assertEquals(await n(db, "SELECT count(*) AS v FROM dispatch_gap_events WHERE processed_at IS NULL"), 0, `${step}：事件沒消化完`);
   for (const a of ARMS) assertEquals(await gapsOf(db, a.arm), await fullOf(db, `${a.full}()`), `${step}：${a.arm} 事件版與整表版不一致`);
+  // 第二批四支臂也要維持同步（本批重寫了兩批共用的觸發器函式，不能把第二批的入列弄丟）
+  for (const [arm, full] of [["raw:candidacy_source_missing", "dispatch_gap_full_raw_candidacy_source_missing()"], ["raw:candidate_status_stale", "dispatch_gap_full_raw_candidate_status_stale()"],
+    ["not_running", "contribution_auto_tasks_not_running()"], ["mayor_policies", "contribution_auto_tasks_mayor_policies()"]]) {
+    assertEquals(await gapsOf(db, arm), await fullOf(db, full), `${step}：${arm}（第二批）事件版與整表版不一致`);
+  }
 }
 const openN = (db: PGlite, arm: string, key: string) => n(db, `SELECT count(*) AS v FROM dispatch_gaps WHERE arm = '${arm}' AND gap_key = '${key}' AND closed_at IS NULL`);
 const peId = (db: PGlite, pol: number) => n(db, `SELECT id AS v FROM politician_elections WHERE politician_id = '${U(pol)}' AND election_id = 2026 ORDER BY id LIMIT 1`);
@@ -313,12 +327,12 @@ const peKey = (k: number) => `auto:policy_elements_missing:${U(k)}`;
 const wfKey = (id: number) => `auto:not_running_recheck:filing:${id}`;
 const csKey = (k: number) => `auto:profile_detail_gap:sources:${U(k)}`;
 
-Deno.test("D1 遷移：五支切 live、開著的列數＝即時筆數、觸發器共 21 支（第一批 9 支加本批 12 支）", async () => {
+Deno.test("D1 遷移：五支切 live、開著的列數＝即時筆數、觸發器共 28 支（第一批 9 支、第二批 7 支、本批 12 支）", async () => {
   const db = await migratedDb();
   for (const a of ARMS) assertEquals(await one(db, `SELECT mode AS v FROM dispatch_gap_arms WHERE arm = '${a.arm}'`), "live");
   await assertSynced(db, "遷移後");
   const trg = (await db.query<{ t: string }>("SELECT DISTINCT tgname AS t FROM pg_trigger WHERE tgname LIKE 'trg_dispatch_gap_cb_%' ORDER BY 1")).rows.map((r) => r.t);
-  assertEquals(trg.length, 21);
+  assertEquals(trg.length, 28);
   assertEquals(await n(db, "SELECT count(*) AS v FROM dispatch_gaps WHERE arm = 'regional_stats_missing' AND closed_at IS NULL"), 2);
   assertEquals(await n(db, "SELECT count(*) AS v FROM dispatch_gaps WHERE arm = 'career_sources' AND closed_at IS NULL"), 1);
   await db.close();

@@ -35,6 +35,7 @@ import { fetchDisputeContext } from "../_shared/dispute-verify.ts";
 import { BUNDLE_HOW_TO, loadBundleItem } from "../_shared/bundle-verify.ts";
 import { minutesUntilReset, QUOTA_WINDOW_NOTE, quotaWindowEnd, quotaWindowFields, quotaWindowStart, taipeiClock } from "../_shared/quota-window.ts";
 import { parseBreakerState, pausedFields, redispatchCooldownFields } from "../_shared/agent-breaker.ts";
+import { backpressureFields, parseBackpressureState } from "../_shared/dispatch-backpressure.ts";
 import { createSecretWarner, dispatchTokenSecretFrom, issueDispatchToken, logDispatchBinding } from "../_shared/dispatch-token.ts";
 
 /**
@@ -151,7 +152,7 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
     // （ballyhoo-4d 2026-09-21 實測：兩隻代理共用一個代號，合計 16 任務／10 驗證，
     // 要再投 41 票才輪得到下一筆任務）。額度、投票去重、驗證池早就都按來源 IP 算，
     // 比例也改用同一把尺——下面的 ipVoteRes／ipContribRes 就是，不必另外查。
-    const [pendingRes, countsRes, adjRows, mySubmittedRows, autoRes, ipContribRes, ipVoteRes, myAnswersRows, skipsRes, breakerRes] = await Promise.all([
+    const [pendingRes, countsRes, adjRows, mySubmittedRows, autoRes, ipContribRes, ipVoteRes, myAnswersRows, skipsRes, breakerRes, backpressureRes] = await Promise.all([
       timed("pool", pendingQuery),
       timed("counts", cachedQueueCounts(region, () => supabase.rpc("contribution_queue_task_counts", { p_region: region })) /* 佇列上各型別的任務數（自動缺口＋手動任務）：open_tasks 讀計數，不撈清單；最多 60 秒前的值（2026-11-19，每次 1.0～1.5 秒） */),
       timed("adj", // 未定案的裁決（等它的票就好，先不再派同一筆的裁決任務）；全站共用，最多 60 秒前的清單（2026-11-19，見 _shared/pending-adjudications-cache.ts）
@@ -183,6 +184,8 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
       Promise.resolve({ data: [], error: null })),
       timed("breaker", // 代理斷路器（20261114080000）：視窗內領走多件卻沒有任何回報就暫停；查不到（函式還沒上線）當成沒暫停，不擋派工
       Promise.resolve(supabase.rpc("agent_breaker_state", { p_agent: agentName })).catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }))),
+      timed("backpressure", // 待驗上限（20261130170000）：這個代理自己交的、還在等票的件數；查不到（函式還沒上線）當成沒被擋，不擋派工
+      Promise.resolve(supabase.rpc("dispatch_backpressure_state", { p_agent: agentName })).catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }))),
     ]);
     for (const r of [pendingRes, countsRes, ipContribRes, ipVoteRes, skipsRes]) {
       if (r.error) throw new Error(r.error.message);
@@ -412,6 +415,10 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
       console.log(JSON.stringify({ event: "agent_breaker_paused", agent_name: agentName, leases: breaker.leases, reports: breaker.reports, retry_after_seconds: breaker.retry_after_seconds }));
       return json({ ...base, ...pausedFields(breaker) });
     }
+
+    // 待驗上限（2026-11-30，擁有者裁示「任務跑完，就派它的驗證」）：自己交的還在等票的件數超過上限，只派驗證票、不派任務。skip 不受影響
+    if (backpressureRes.error) console.error("dispatch_backpressure_state:", backpressureRes.error.message);
+    const backpressure = backpressureRes.error ? null : parseBackpressureState(backpressureRes.data);
 
     // 驗證只試一次認領（2026-10-14）：隊頭是驗證但全被同網段的並行請求認領走了，就改派任務；最後的「任務給不出來退回驗證」不再重試
     let verifyTried = false;
@@ -661,6 +668,17 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
         ? `這個時段額度已用完（提交與驗證都滿了），${resetClock}（台北，${quotaWindowEnd().toISOString()}）重置；請等重置後再來`
         : `這個時段提交額度已用完（${resetClock} 台北重置），但驗證額度還有、驗證還可以做；目前剛好沒有你能驗證的票（不派任務，免得查完交件吃 429）；幾分鐘後再來，有新的待驗證票就會派給你`;
       return json({ ...base, kind: "none", reason, retry_after_min: retryMin });
+    }
+    if (backpressure?.blocked) {
+      // 超過待驗上限：有能驗的票（含握滿退路）照派，沒有就回 none 與 pending_cap，絕不派任務
+      const servedVerify = await serveVerify();
+      if (servedVerify) return servedVerify;
+      if (await refillHeld()) {
+        const servedHeld = await serveVerify();
+        if (servedHeld) return servedHeld;
+      }
+      console.log(JSON.stringify({ event: "dispatch_backpressure_blocked", endpoint: "next", agent_name: agentName, pending_count: backpressure.pending_count, max_pending: backpressure.max_pending }));
+      return json({ ...base, ...backpressureFields(backpressure) });
     }
     // 每台機器自己的 2:1（2026-09-24）與插隊期間的 1:2（09-27）2026-10-13 起拿掉：任務之間照排序鍵（queue_at）先後；
     // 2026-11-19 起驗證先於任務（有票可驗就先驗，見上面 pickDispatchKind；docs/decisions/2026-11-19-驗證先於任務.md）

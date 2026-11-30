@@ -52,7 +52,7 @@ Deno.test('4. 次要資料（政見清單、選舉區對應、基本統計）不
   const mounted = page.slice(page.indexOf('onMounted(() => {'), page.indexOf('onActivated('))
   assert(mounted.includes('runAfterRender('))
   const before = mounted.slice(0, mounted.indexOf('runAfterRender('))
-  for (const fn of ['ensurePolicies()', 'ensureDistricts()', 'ensureOfficialRegionalStats()']) {
+  for (const fn of ['ensurePolicies()', 'ensureElectionPolicies()', 'ensureDistricts()', 'ensureOfficialRegionalStats()']) {
     assertEquals(before.includes(fn), false, `${fn} 不能在 runAfterRender 之前呼叫`)
   }
   assert(mounted.includes('firstCards'), '要等候選人那批卡片')
