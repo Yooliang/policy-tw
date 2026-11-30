@@ -1,4 +1,5 @@
 -- 回滾 20261130230500_official_doc_ingest_guard.sql：函式換回 20261130110000 的版本（只換函式，不動表與資料）
+-- 換回後 county 照傳入值原樣存（不再把「臺」轉成「台」）；已存的列不變。
 SET lock_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION official_document_ingest(p_manifest JSONB, p_pages JSONB)

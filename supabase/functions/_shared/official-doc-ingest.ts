@@ -18,7 +18,7 @@ export const MAX_DOC_TYPE_CHARS = 40;
 export const MAX_LABEL_CHARS = 80;
 export const MAX_SOURCE_URL_CHARS = 2_048;
 
-/** 收的縣市名（官方寫法「臺」，同切頁程式的 manifest.county） */
+/** 收的縣市名（官方寫法「臺」，同切頁程式的 manifest.county；「台」寫法也收，資料庫一律存「台」） */
 export const COUNTY_NAMES: readonly string[] = Object.freeze([
   "臺北市", "新北市", "桃園市", "臺中市", "臺南市", "高雄市",
   "基隆市", "新竹市", "新竹縣", "苗栗縣", "彰化縣", "南投縣", "雲林縣", "嘉義市",
@@ -70,7 +70,7 @@ export function parseIngestBody(raw: string): ParseResult {
   if (!Array.isArray(pages)) return { ok: false, error: "pages 必須是陣列" };
 
   if (!nonEmpty(manifest.county)) return { ok: false, error: "manifest.county 必填" };
-  if (!COUNTY_NAMES.includes(manifest.county)) return { ok: false, error: "manifest.county 必須是 22 縣市之一（官方寫法，例如臺中市）" };
+  if (!COUNTY_NAMES.includes(manifest.county.replaceAll("台", "臺"))) return { ok: false, error: "manifest.county 必須是 22 縣市之一（官方寫法，例如臺中市）" };
   if (manifest.agency !== "政府" && manifest.agency !== "議會") return { ok: false, error: "manifest.agency 只能是「政府」或「議會」" };
   if (!nonEmpty(manifest.doc_type)) return { ok: false, error: "manifest.doc_type 必填" };
   if (tooLong(manifest.doc_type, MAX_DOC_TYPE_CHARS)) return { ok: false, error: `manifest.doc_type 最多 ${MAX_DOC_TYPE_CHARS} 字` };

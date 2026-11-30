@@ -2,7 +2,9 @@
 -- ============================================================
 --
 -- official_document_ingest 對已存在的文件（同 source_url＋sha256），本次頁數與既存 page_count 不同就 RAISE（22023），
--- 整次呼叫不改任何列。其餘行為與 20261130110000 相同（inserted／completed／unchanged、參數檢查、SECURITY DEFINER、權限）。
+-- 整次呼叫不改任何列。
+-- county 寫入前把「臺」統一成「台」（regions 的寫法；progress_year_docs／progress_year_coverage 以完全相等比對）。
+-- 其餘行為與 20261130110000 相同（inserted／completed／unchanged、參數檢查、SECURITY DEFINER、權限）。
 --
 -- 每日呼叫量變化：0。沒有排程、觸發器、對外呼叫。
 --
@@ -17,7 +19,7 @@ DECLARE
   c_max_pages CONSTANT INTEGER := 600;
   c_max_chars CONSTANT INTEGER := 20000;
   c_ocr_min   CONSTANT INTEGER := 10;
-  v_county   TEXT := btrim(p_manifest ->> 'county');
+  v_county   TEXT := replace(btrim(p_manifest ->> 'county'), '臺', '台');
   v_organ    TEXT := btrim(p_manifest ->> 'agency');
   v_kind     TEXT := btrim(p_manifest ->> 'doc_type');
   v_url      TEXT := btrim(p_manifest ->> 'source_url');
@@ -109,6 +111,6 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION official_document_ingest(JSONB, JSONB) IS
-  '整份官方文件灌入（manifest＋逐頁文字）。同 (source_url, sha256) 的頁數要與既存相同（不同則拒收）；頁已灌齊不重灌（unchanged）、頁不足則補齊（completed）。SECURITY DEFINER，只給 service role。';
+  '整份官方文件灌入（manifest＋逐頁文字）。county 的「臺」存成「台」。同 (source_url, sha256) 的頁數要與既存相同（不同則拒收）；頁已灌齊不重灌（unchanged）、頁不足則補齊（completed）。SECURITY DEFINER，只給 service role。';
 REVOKE ALL ON FUNCTION official_document_ingest(JSONB, JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION official_document_ingest(JSONB, JSONB) TO service_role;

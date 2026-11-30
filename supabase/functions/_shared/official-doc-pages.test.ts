@@ -160,7 +160,8 @@ Deno.test("請求驗證：source_url 只收政府網站 https、county 只收 22
   assertEquals(COUNTY_NAMES.length, 22);
   assertEquals(new Set(COUNTY_NAMES).size, 22);
   for (const county of COUNTY_NAMES) assert(parse({ county }).ok, county);
-  for (const county of ["台中市", "臺中", "新北市 ", "測試縣"]) assert(!parse({ county }).ok, county);
+  for (const county of ["台北市", "台中市", "台南市", "台東縣"]) assert(parse({ county }).ok, county);
+  for (const county of ["台中", "臺中", "新北市 ", "測試縣"]) assert(!parse({ county }).ok, county);
 
   const base = "https://a.gov.tw/";
   const limits: [string, number, (n: number) => string][] = [
