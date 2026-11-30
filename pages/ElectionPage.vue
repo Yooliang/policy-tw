@@ -63,6 +63,8 @@ import { useMobileHeader } from '../composables/useMobileHeader'
 import { levelCountyGroups, levelTabLabel, displayLabel, LEVEL_TAB_TYPES, type DeskItemMaker } from '../lib/desk-level-groups'
 import { useDeskNav, type DeskGroup, type DeskItem, type DeskNavModel } from '../composables/useDeskNav'
 import { fileCache } from '../lib/map-data-cache'
+import { politicianLink } from '../lib/politician-focus'
+import { FOCUS_ON } from '../lib/politician-focus-flag'
 import rasterIndex from '../data/tw-raster-index.json'
 import districtCacheData from '../data/tw-districts/2026.json'
 import chipCountsData from '../data/tw-chip-counts/2026.json'
@@ -1889,7 +1891,7 @@ useSwipeTabs(swipeEl, {
               <div class="px-4 pb-3 space-y-2 text-sm leading-relaxed">
                 <p v-for="g in t.groups" :key="g.label">
                   <span class="text-slate-500 font-medium">{{ g.label }}：</span>
-                  <template v-for="(person, i) in g.people" :key="person.politicianId"><span v-if="i > 0" class="text-slate-300">、</span><RouterLink :to="`/politician/${person.politicianId}`" class="text-blue-700 hover:underline">{{ person.name }}</RouterLink><span v-if="person.village" class="text-slate-400 text-xs">（{{ person.village }}）</span></template>
+                  <template v-for="(person, i) in g.people" :key="person.politicianId"><span v-if="i > 0" class="text-slate-300">、</span><RouterLink :to="politicianLink(person.politicianId, electionId, FOCUS_ON)" class="text-blue-700 hover:underline">{{ person.name }}</RouterLink><span v-if="person.village" class="text-slate-400 text-xs">（{{ person.village }}）</span></template>
                 </p>
               </div>
             </details>
