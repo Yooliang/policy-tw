@@ -729,6 +729,30 @@ async function loadPoliticiansWithPolicies(): Promise<void> {
   }
 }
 
+/** 一次 RPC 最多帶幾個 id：PostgREST 一次最多回 1000 列，留餘裕 */
+const POLITICIAN_IDS_CHUNK = 500
+
+/**
+ * 只載這批政見的提出者（依 id 清單，分段並行）。函式還沒建（前端比 migration 早上線的空窗）就退回整批載入；
+ * 其他失敗照常丟出，讓上層記進全域錯誤、可重試。
+ */
+async function loadPoliticiansOfPolicies(rows: RawPolicy[]): Promise<void> {
+  const have = new Set(politicians.value.map(p => p.id))
+  const ids = [...new Set(rows.filter(r => !r.removed_at && r.politician_id).map(r => String(r.politician_id)))].filter(id => !have.has(id))
+  if (ids.length === 0) return
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += POLITICIAN_IDS_CHUNK) chunks.push(ids.slice(i, i + POLITICIAN_IDS_CHUNK))
+  try {
+    const parts = await Promise.all(chunks.map((chunk, i) => withTimeoutAndRetry(`politicians_with_policies_by_ids ${i}`, (signal) =>
+      supabase.rpc('politicians_with_policies_by_ids', { p_ids: chunk }).abortSignal(signal).throwOnError())))
+    mergePoliticians(parts.flatMap(r => (r.data ?? []) as unknown as RawPolitician[]))
+  } catch (err) {
+    if (!isMissingFunction(err)) throw err
+    console.warn('[政見清單] 依 id 撈人物的函式不存在，退回整批載入', err)
+    await loadPoliticiansWithPolicies()
+  }
+}
+
 /** 把一批人物併進全域清單，已有的不動 */
 function mergePoliticians(rows: RawPolitician[]): void {
   const seen = new Set(politicians.value.map(p => p.id))
@@ -759,10 +783,15 @@ export function loadPoliciesByRegion(region: string): Promise<void> {
   const all = region === 'All'
   const run = (async () => {
     try {
-      const [rows] = await Promise.all([
-        fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: all ? { listed: true } : { region, listed: true }, parallel: all ? 16 : 1 }),
-        all ? loadPoliticiansWithPolicies() : fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id', { eq: { region } }).then(mergePoliticians),
-      ])
+      // 全台：這頁只列 listed 政見，提出者約 1,090 人；以前把所有有政見的人（約 14,600 人、19.7 MB）都載進來。
+      // 改成先載政見、再只撈這批政見的提出者（migration 20261130090000）。單一縣市本來就小，維持與政見並行。
+      const [rows] = all
+        ? [await fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: { listed: true }, parallel: 16 })]
+        : await Promise.all([
+          fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: { region, listed: true } }),
+          fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id', { eq: { region } }).then(mergePoliticians),
+        ])
+      if (all) await loadPoliticiansOfPolicies(rows)
       mergePolicies(rows.filter(r => !r.removed_at).map(mapPolicy))
       policyRegionsLoaded.value = new Set([...policyRegionsLoaded.value, region])
     } catch (err) {
