@@ -19,6 +19,7 @@ import { isSameClaimType, RESOLVED_CLAIM_HELP } from "../_shared/same-claims.ts"
 import { jpSameClaimProbe } from "../_shared/jp/same-claim-probe.ts";
 import { claimVerifyCandidate } from "../_shared/verify-claim.ts";
 import { fetchDisputeContext } from "../_shared/dispute-verify.ts";
+import { backpressureFields, parseBackpressureState } from "../_shared/dispatch-backpressure.ts";
 
 /**
  * jp-next — 日本站統一派工端點（對應正見的 next）。無金鑰，誰都能用（同正見 next，沒有白名單）。
@@ -85,7 +86,7 @@ async function handle(req: Request): Promise<Response> {
     // 待驗證池：在 SQL 裡就排掉自己提交的、投過的、已達門檻的
     const pendingQuery = supabase.rpc("contribution_verify_pool", { p_ip_hash: ipHash, p_region: region, p_limit: CANDIDATE_POOL, p_agent_name: agentName, ...(actor.level === "ditrust" ? { p_actor_id: actor.actor_id } : {}) });
 
-    const [pendingRes, countsRes, mySubmittedRows, autoRes, myVotedOnRows, ipContribRes, ipVoteRes] = await Promise.all([
+    const [pendingRes, countsRes, mySubmittedRows, autoRes, myVotedOnRows, ipContribRes, ipVoteRes, backpressureRes] = await Promise.all([
       pendingQuery,
       supabase.rpc("contribution_queue_task_counts", { p_region: region }),
       // 這個代理（同代號或同來源網段）交過、還在等票的任務
@@ -98,6 +99,8 @@ async function handle(req: Request): Promise<Response> {
         .eq(submitQuota.column, submitQuota.value).gte("created_at", windowStart.toISOString()),
       supabase.from("contribution_votes").select("id", { count: "exact", head: true })
         .eq(verifyQuota.column, verifyQuota.value).gte("created_at", windowStart.toISOString()),
+      // 待驗上限（20261130170000，同正見 /next）：查不到（函式還沒上線）當成沒被擋
+      Promise.resolve(supabase.rpc("dispatch_backpressure_state", { p_agent: agentName })).catch((e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } })),
     ]);
     for (const r of [pendingRes, countsRes, ipContribRes, ipVoteRes]) {
       if (r.error) throw new Error(r.error.message);
@@ -315,6 +318,15 @@ async function handle(req: Request): Promise<Response> {
         ? `這個時段額度已用完（提交與驗證都滿了），${resetClock}（台北，${quotaWindowEnd().toISOString()}）重置；請等重置後再來`
         : `這個時段提交額度已用完（${resetClock} 台北重置），但驗證額度還有、驗證還可以做；目前剛好沒有你能驗證的票（不派任務，免得查完交件吃 429）；幾分鐘後再來，有新的待驗證票就會派給你`;
       return json({ ...base, kind: "none", reason, retry_after_min: retryMin });
+    }
+    // 待驗上限（2026-11-30，同正見 /next）：自己交的還在等票的件數超過上限，只派驗證票、不派任務
+    if (backpressureRes.error) console.error("dispatch_backpressure_state:", backpressureRes.error.message);
+    const backpressure = backpressureRes.error ? null : parseBackpressureState(backpressureRes.data);
+    if (backpressure?.blocked) {
+      const servedVerify = await serveVerify();
+      if (servedVerify) return servedVerify;
+      console.log(JSON.stringify({ event: "dispatch_backpressure_blocked", endpoint: "jp-next", agent_name: agentName, pending_count: backpressure.pending_count, max_pending: backpressure.max_pending }));
+      return json({ ...base, ...backpressureFields(backpressure) });
     }
     // 每台機器自己的 2:1（插隊期間 1:2）2026-10-13 起拿掉（同正見 /next，20261011330000）：驗證與任務只照排序鍵（queue_at）先後，
     // 驗證列本身多 14 天（policy_jp.queue_settings.verify_priority_seconds，20261011360000）
