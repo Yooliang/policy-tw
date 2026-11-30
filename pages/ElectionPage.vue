@@ -6,6 +6,7 @@ export default { name: 'ElectionPage' }
 import { ref, shallowRef, computed, watch, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount, type Component } from 'vue'
 import { useSupabase } from '../composables/useSupabase'
 import ElectionHero from '../components/ElectionHero.vue'
+import OfficeHandover from '../components/OfficeHandover.vue'
 import RegionalStatsPanel from '../components/RegionalStatsPanel.vue'
 import RegionPickMap, { type PickMapItem } from '../components/RegionPickMap.vue'
 import ScrollRow from '../components/ScrollRow.vue'
@@ -1797,6 +1798,8 @@ useSwipeTabs(swipeEl, {
       <!-- VIEW: Politicians -->
 
       <div v-if="viewMode === 'politicians'" class="animate-fade-in">
+        <!-- 首長職位的上任／接任一行字；前端開關 VITE_OFFICE_HANDOVER 沒開就不畫、不發請求 -->
+        <OfficeHandover v-if="selectedRegion !== 'All'" :region="selectedRegion" :sub-region="selectedSubRegion" />
         <!-- 排序（純圖示）：預設有號次照號次、沒有就姓名筆畫；不讓活動量決定誰排第一 -->
         <div class="flex justify-end mb-2 md:hidden">
           <SortIcons v-model="sortMode" :options="SORT_OPTIONS" />
