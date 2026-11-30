@@ -91,6 +91,11 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # 整份有政見人物先讀預產檔（預設關；儲存庫變數設 on 並重新部署才開，見 politicians-bundle.yml）
+          VITE_POLITICIANS_BUNDLE_STATIC: ${{ vars.VITE_POLITICIANS_BUNDLE_STATIC }}
+          # 前端功能開關（預設關；同樣是儲存庫變數設 on 並重新部署才開）。下面「建置 SSR bundle」要帶同一組，兩邊畫面才一致。
+          VITE_POLITICIAN_FOCUS: ${{ vars.VITE_POLITICIAN_FOCUS }}
+          VITE_INCUMBENTS_PAGE: ${{ vars.VITE_INCUMBENTS_PAGE }}
         run: pnpm build
       # 建一次就好（2026-09-24 維護者）：部署 job 直接拿這份，不再自己重建一次
       - name: 保留建置結果給部署用
@@ -228,6 +233,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_POLITICIAN_FOCUS: ${{ vars.VITE_POLITICIAN_FOCUS }}
+          VITE_INCUMBENTS_PAGE: ${{ vars.VITE_INCUMBENTS_PAGE }}
         run: pnpm build:ssr
       - name: wrangler deploy
         env:

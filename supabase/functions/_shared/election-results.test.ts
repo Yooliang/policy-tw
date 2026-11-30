@@ -124,11 +124,11 @@ Deno.test("SQL 系統票：全部 match 才 supported、否則 cannot_tell（不
   assertStringIncludes(sql, "REVOKE EXECUTE ON FUNCTION election_results_check_pending(INTEGER) FROM PUBLIC, anon, authenticated;");
 });
 
-Deno.test("比對規則只有一份：同屆、同選舉、同縣市、cec_name_key 同名；鄉鎮（代表去掉選舉區）與村里有就一起對；唯一一列才算", async () => {
+Deno.test("比對規則只有一份：同屆、同選舉、同縣市、cec_result_name_key 同名；鄉鎮（代表去掉選舉區）與村里有就一起對；唯一一列才算", async () => {
   const m = await fnBody("election_result_cec_matches");
   assertStringIncludes(m, "cc.election_id = x.election_id AND cc.election_type = x.election_type");
-  assertStringIncludes(m, "cc.region = x.county AND cc.name_norm = x.nn");
-  assertStringIncludes(m, "cec_name_key(p.name) AS nn");
+  assertStringIncludes(m, "cc.region = x.county AND cec_result_name_key(cc.name) = x.nn");
+  assertStringIncludes(m, "cec_result_name_key(p.name) AS nn");
   assertStringIncludes(m, "replace(COALESCE(r.region, p.region), '臺', '台') AS county");
   assertStringIncludes(m, "(x.town IS NULL OR replace(regexp_replace(COALESCE(cc.sub_region, ''), '(第[0-9]+)?選舉區$', ''), '臺', '台') = x.town)");
   assertStringIncludes(m, "(x.village IS NULL OR replace(cc.village, '臺', '台') = x.village)");

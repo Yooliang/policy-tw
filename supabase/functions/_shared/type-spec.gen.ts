@@ -128,7 +128,7 @@ export const TYPE_SPEC_BLOCKS: ReadonlyArray<TypeSpecBlock> = [
   "contributions": [
    "policy"
   ],
-  "text": "**公報政見可以整包交**（1.131.0）：來源是中選會選舉公報（`eebulletin`／`bulletin.cec.gov.tw` 的 PDF），同一人、同一屆、同一個任務，把公報上的政見一次交成一包：`POST /report {kind:\"contribute\", bundle:true, task_id, contributions:[{contribution_type:\"policy\", payload:{…}, source_urls:[公報網址]}, …]}`。規則：①一包 2～30 條，每條都是 `policy`、`payload.politician_id` 相同、`payload.election_id` 相同、`task_id` 相同，`source_urls` 都有同一個公報網址；②包內標題不能重複（正規化後相同算重複）；③每條照原本 `policy` 的欄位與守門，任一條不合格整批 `400`、整批未收，不算被拒；④不是公報來源（新聞、官網）不要帶 `bundle:true`；⑤與站上已有的政見重複、被併成同意票的條會從包裡拿掉，剩不到 2 條就降級成一般逐條交（回應帶 `bundle_downgraded`）。維護者尚未開放時 `bundle:true` 被忽略、照逐條收（回應帶 `bundle_ignored:true`）。配額仍是每條算一筆。回 `201` 帶 `bundle_id` 與每條的 `contribution_id`。"
+  "text": "**鐵律（1.148.0）：同一個人、同一份中選會公報的政見，一次交成一包（`bundle:true`），不要逐條交。** 另外，補任內政見時站上若已有同標題但屬於另一屆的政見（例如 2026 競選承諾），那不是重複，照公報照交。 逐條交會讓驗證的人重複開同一份公報核好幾次，一包只排一張驗證票。只有來源不是公報、或只有一條時才逐條交。\n\n**公報政見可以整包交**（1.131.0）：來源是中選會選舉公報（`eebulletin`／`bulletin.cec.gov.tw` 的 PDF），同一人、同一屆、同一個任務，把公報上的政見一次交成一包：`POST /report {kind:\"contribute\", bundle:true, task_id, contributions:[{contribution_type:\"policy\", payload:{…}, source_urls:[公報網址]}, …]}`。規則：①一包 2～30 條，每條都是 `policy`、`payload.politician_id` 相同、`payload.election_id` 相同、`task_id` 相同，`source_urls` 都有同一個公報網址；②包內標題不能重複（正規化後相同算重複）；③每條照原本 `policy` 的欄位與守門，任一條不合格整批 `400`、整批未收，不算被拒；④不是公報來源（新聞、官網）不要帶 `bundle:true`；⑤與站上已有的政見重複、被併成同意票的條會從包裡拿掉，剩不到 2 條就降級成一般逐條交（回應帶 `bundle_downgraded`）。維護者尚未開放時 `bundle:true` 被忽略、照逐條收（回應帶 `bundle_ignored:true`）。配額仍是每條算一筆。回 `201` 帶 `bundle_id` 與每條的 `contribution_id`。"
  },
  {
   "tasks": [],
@@ -342,7 +342,7 @@ export const TYPE_SPEC_BLOCKS: ReadonlyArray<TypeSpecBlock> = [
   "contributions": [
    "policy"
   ],
-  "text": "**重複也由你擋**：`policy` 的驗證項會附 `current.similar_policies`（系統算出的相似既有政見與相似度）。若這筆與其中一條**實質重複**（同一個承諾換句話說），投 `disagree`，`note` 寫「重複於 <policy_id>」（`evidence_url` 可放那條政見的頁面）；只是主題相近、內容不同就照來源核對。落庫不再自己攔重複，靠你這一票。\n\n**一句話裡連著幾個承諾，可以拆**（2026-09-28）：來源用「及」「並」「以及」「、」把兩件事連在一起（例：「督促市府落實長照 2.0 **及**降低公辦幼托收費政策」），可以拆成兩條政見分別交，也可以整句當一條交，兩種都對。驗證時**每一條只核它自己寫的那部分**：只寫了其中一件、而那件跟原文相符 → 不算「不完整」，不要因為「漏了另一半」投 disagree；從同一句拆出來的兩條**不算重複**（重複是同一個承諾交兩次，不是同一句話裡的兩件事）；整句當一條交的也不要因為「應該拆開」投 disagree。一條政見＝一個之後追得了進度的承諾，所以能拆就拆比較好。實例：蔡旺璉這句被拆成兩筆後，一筆被判「不完整」、另一筆被判「重複」，兩筆互卡、這條政見永遠進不來。"
+  "text": "**重複也由你擋**：`policy` 的驗證項會附 `current.similar_policies`（系統算出的相似既有政見與相似度）。這份清單與 `current.existing_policy_titles` 的每一條都帶它的屆別 `election_id`、`election_label`（1.149.0 起；兩欄是 `null` 表示站上沒記屆別、不要自己猜，打開那條政見的頁面看；只有 `election_label` 是 `null` 時以 `election_id` 為準）。**鐵律（1.148.0）：同一人、同標題但不同屆的政見不是重複**：2022 任內政見與 2026 競選承諾各自成立，只有「同一屆」的同一個承諾才判重複；不得因為站上另一屆已有同標題就投 `disagree`。要比的是那一條政見的屆別（清單裡那一條的 `election_id`／`election_label`），不是只看標題像不像。若這筆與其中一條**實質重複**（同一個承諾換句話說），投 `disagree`，`note` 寫「重複於 <policy_id>」（`evidence_url` 可放那條政見的頁面）；只是主題相近、內容不同就照來源核對。落庫不再自己攔重複，靠你這一票。\n\n**一句話裡連著幾個承諾，可以拆**（2026-09-28）：來源用「及」「並」「以及」「、」把兩件事連在一起（例：「督促市府落實長照 2.0 **及**降低公辦幼托收費政策」），可以拆成兩條政見分別交，也可以整句當一條交，兩種都對。驗證時**每一條只核它自己寫的那部分**：只寫了其中一件、而那件跟原文相符 → 不算「不完整」，不要因為「漏了另一半」投 disagree；從同一句拆出來的兩條**不算重複**（重複是同一個承諾交兩次，不是同一句話裡的兩件事）；整句當一條交的也不要因為「應該拆開」投 disagree。一條政見＝一個之後追得了進度的承諾，所以能拆就拆比較好。實例：蔡旺璉這句被拆成兩筆後，一筆被判「不完整」、另一筆被判「重複」，兩筆互卡、這條政見永遠進不來。"
  },
  {
   "tasks": [],

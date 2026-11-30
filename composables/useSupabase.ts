@@ -14,6 +14,7 @@ import { mapLineage, mapLineageSummary, mapLineageListRow, lineageToListItem } f
 import { ElectionType } from '../types'
 import { chunkIds, ownersLoaded, pendingOwnerIds } from '../lib/policy-owners'
 import { isClientError, isMissingFunction, isMissingRelation, withTimeoutAndRetry } from '../lib/retry'
+import { bundleStaticEnabled, bundleUrl, firstAvailable, parseBundle } from '../lib/politicians-bundle'
 import { fetchAllPages, type PageResponse } from '../lib/fetch-all-pages'
 import { fetchKeysetAll, getKeysetPageSize } from '../lib/keyset-segments'
 import { idbGet, idbPut } from '../lib/idb-cache'
@@ -728,15 +729,39 @@ function politicianIdsWithPolicies(): Set<string> {
  * 函式不存在、逾時或回傳不是陣列時退回原本的分頁載入，行為與以前相同。
  */
 async function fetchAllPoliticiansWithPolicies(): Promise<RawPolitician[]> {
-  try {
-    const { data } = await withTimeoutAndRetry('politicians_with_policies_all', (signal) =>
-      supabase.rpc('politicians_with_policies_all').abortSignal(signal).throwOnError(), { delaysMs: [], timeoutMs: 15_000 })
-    if (Array.isArray(data)) return data as unknown as RawPolitician[]
-    console.warn('[有政見的人物] 整批 RPC 回傳不是陣列，退回分頁載入')
-  } catch (err) {
-    console.warn('[有政見的人物] 整批 RPC 失敗，退回分頁載入', err)
+  const sources: Array<() => Promise<RawPolitician[] | null>> = []
+  // 預產檔（每小時由 GitHub Actions 產出、走儲存體 CDN）：只在瀏覽器、開關開著時試；讀不到或太舊就換下一個
+  if (typeof window !== 'undefined' && bundleStaticEnabled(import.meta.env.VITE_POLITICIANS_BUNDLE_STATIC)) {
+    sources.push(fetchPoliticiansBundle)
   }
-  return fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id')
+  sources.push(async () => {
+    try {
+      const { data } = await withTimeoutAndRetry('politicians_with_policies_all', (signal) =>
+        supabase.rpc('politicians_with_policies_all').abortSignal(signal).throwOnError(), { delaysMs: [], timeoutMs: 15_000 })
+      if (Array.isArray(data)) return data as unknown as RawPolitician[]
+      console.warn('[有政見的人物] 整批 RPC 回傳不是陣列，退回分頁載入')
+    } catch (err) {
+      console.warn('[有政見的人物] 整批 RPC 失敗，退回分頁載入', err)
+    }
+    return null
+  })
+  sources.push(() => fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id'))
+  return firstAvailable(sources)
+}
+
+/** 讀預產檔：10 秒逾時；任何問題回 null（原因只進 console），由下一個來源接手 */
+async function fetchPoliticiansBundle(): Promise<RawPolitician[] | null> {
+  try {
+    const now = Date.now()
+    const res = await fetch(bundleUrl(import.meta.env.VITE_SUPABASE_URL as string, now), { signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) { console.warn(`[有政見的人物] 預產檔回 ${res.status}，改打資料庫`); return null }
+    const parsed = parseBundle<RawPolitician>(await res.json(), now)
+    if ('reason' in parsed) { console.warn(`[有政見的人物] 預產檔不可用（${parsed.reason}），改打資料庫`); return null }
+    return parsed.data
+  } catch (err) {
+    console.warn('[有政見的人物] 預產檔讀取失敗，改打資料庫', err)
+    return null
+  }
 }
 
 async function loadPoliticiansWithPolicies(): Promise<void> {
