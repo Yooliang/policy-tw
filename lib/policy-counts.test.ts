@@ -125,8 +125,8 @@ Deno.test("選舉頁：預設檢視不載整份政見；承諾數不再補撈；
   const page = read("../pages/ElectionPage.vue");
   assert(page.includes("const needsFullPolicies = computed("), "要有「什麼時候才需要整份政見」的單一判斷");
   assert(!/^\s*(void )?ensurePolicies\(\)\s*$/m.test(page), "不能在 onMounted 無條件呼叫");
-  assert(/if \(needsFullPolicies\.value\) ensurePolicies\(\)/.test(page), "掛載時要先看 needsFullPolicies");
-  assert(/watch\(needsFullPolicies, \(need\) => \{ if \(need[^}]*ensurePolicies\(\)/.test(page));
+  assert(/if \(needsFullPolicies\.value\) ensureElectionPolicies\(\)/.test(page), "掛載時要先看 needsFullPolicies");
+  assert(/watch\(\[needsFullPolicies, electionPoliticianIds\], \(\[need\]\) => \{ if \(need[^}]*ensureElectionPolicies\(\)/.test(page));
   assert(page.includes("policyCountOfPeople(policyCountsByElection.value"), "SEO 政見數讀對照");
   assert(!page.includes("ensurePolicyCounts") && !page.includes("policyCountsFailed"), "選舉頁不再補撈承諾數");
   assert(!page.includes("pledge-counts-error"), "沒有補撈就沒有補撈失敗的重試入口");
