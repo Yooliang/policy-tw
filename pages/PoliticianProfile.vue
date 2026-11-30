@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { shortUrlsIn } from '../lib/url'
 import PartyBadge from '../components/PartyBadge.vue'
+import OfficeHandover from '../components/OfficeHandover.vue'
 import { ref, computed, onMounted, onBeforeUnmount, reactive, watch } from 'vue'
 import { useMobileHeader } from '../composables/useMobileHeader'
 import { useSwipeTabs, adjacentPanelClass } from '../composables/useSwipeTabs'
@@ -607,6 +608,8 @@ usePageHead({
     <MdDrawer :pick="mdPick" @close="mdPick = null" />
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <!-- 首長的上任／接任一行字；前端開關 VITE_OFFICE_HANDOVER 沒開就不畫、不發請求 -->
+      <OfficeHandover :politician-id="politician.id" />
       <div class="text-left group/sw" ref="swipeEl" data-testid="swipe-area">
         <div>
           <!-- 四個分頁在手機上會被擠成直排（2026-09-20 截圖）：手機不放數字與圖示、縮內距，標籤用短字（承諾／政見／基本資料／候選人，維護者 2026-09-30 的四字限制現在是兩字），390px 寬一排放得下 -->

@@ -137,7 +137,7 @@ Deno.test("H4 not_found 的回應講真正的階梯天數（30／60／120、第 
   assert(m.includes("30 天") && m.includes("60 天") && m.includes("120 天") && m.includes("第 4 次起結案"), m);
   assert(!m.includes("2 天內"), m);
   const c = String((await applyContribution(fakeDb(TARGET).db as never, rowOf({ outcome: "confirmed", person_key: "party:2026|某縣|某人" }))).message);
-  assert(c.includes("5 天") && c.includes("10 天") && c.includes("第 3 次起結案"), c);
+  assert(c.includes("30 天") && c.includes("60 天") && c.includes("120 天") && c.includes("第 4 次起結案"), c);
 });
 
 Deno.test("S1 schema：頂層 person_key 灌進 payload", () => {

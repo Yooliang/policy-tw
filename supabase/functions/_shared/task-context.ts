@@ -57,6 +57,32 @@ export function truncateFields<T extends Obj>(row: T, fields: readonly string[])
   return (truncated ? { ...out, truncated: true } : out) as T & { truncated?: true };
 }
 
+/** 查做了沒的做法提示（隨 current 送出） */
+export const PROGRESS_YEAR_HINT =
+  "只讀 candidate_pages 這幾頁（摘錄是頁面的一段，要引用原句請以該頁全文為準）。①某頁寫到做了什麼 → verdict=has_progress，附 document_id、page_no、quote（逐字原句 8～400 字）；" +
+  "②都沒提到 → verdict=no_public_progress（只代表這幾頁沒提到，不是沒做）；③頁面讀不出來 → verdict=document_unreadable。不推論跳票。";
+
+/** 候選頁整理成給代理看的欄位 */
+export function shapeCandidatePages(pages: readonly Obj[] | undefined): Obj[] {
+  return (pages ?? []).slice(0, 5).map((r) => ({
+    document_id: r.document_id ?? null,
+    page_no: r.page_no ?? null,
+    doc_kind: r.doc_kind ?? null,
+    term_label: r.term_label ?? null,
+    source_url: r.source_url ?? null,
+    excerpt: r.excerpt ?? null,
+  }));
+}
+
+async function loadCandidatePages(supabase: SupabaseLike, policyId: string, year: number): Promise<Obj[]> {
+  const { data, error } = await supabase.rpc("progress_year_candidate_pages", { p_policy: policyId, p_year: year });
+  if (error) {
+    console.warn("[progress-year] candidate pages failed", error);
+    return [];
+  }
+  return ((data ?? []) as Obj[]).slice(0, 5);
+}
+
 export interface TaskContextData {
   /** 協議 1.98.0：目標落在這個人、他的參選紀錄或政見上的等票交件（pending／verified），最多 10 筆；撈失敗或沒有就是 undefined */
   pending_on_target?: PendingOnTarget;
@@ -105,6 +131,11 @@ export interface TaskContextData {
   lineage_policies?: Obj[];
   /** 政策脈絡（#349）：候選格同一層級同一地方已經有的脈絡；上下級候選的上一級脈絡 */
   related_lineages?: Obj[];
+  /** 查做了沒（2026-11-30）：程式挑的候選頁（文件 id、頁碼、分數、摘錄），最多 5 頁；驗票者拿到同一支函式算出的同樣那幾頁 */
+  candidate_pages?: Obj[];
+  progress_year?: number;
+  /** 查做了沒的驗票：被引用的那一頁全文 */
+  claimed_page_text?: string;
   /** 整批補選舉結果（2026-10-06）：這一件每一位的參選紀錄＋系統比對到的中選會那一列（SQL election_result_cec_matches） */
   results_items?: Obj[];
 }
@@ -658,6 +689,16 @@ function shapeTaskCurrentInner(taskType: string, data: TaskContextData): Obj {
         missing_elements: missingElements(existing),
       };
     }
+    // 查做了沒（2026-11-30）：政見＋年度＋程式挑的候選頁
+    case "progress_year_check": {
+      return {
+        policy: data.policy ? truncateFields(pick(data.policy, ["id", "title", "description", "category", "status", "progress", "election_id", "last_updated"])!, ["description"]) : null,
+        politician: pick(p, POLITICIAN_BRIEF),
+        progress_year: data.progress_year ?? null,
+        candidate_pages: shapeCandidatePages(data.candidate_pages),
+        hint: PROGRESS_YEAR_HINT,
+      };
+    }
     // 期限到了查進度（#364）：跟 progress_stale 同一份現況，另外帶原文寫的期限那一列
     case "deadline_due": {
       const deadline = (data.elements ?? []).find((e) => e.element === "deadline") ?? null;
@@ -1065,6 +1106,14 @@ export async function fetchTaskContext(supabase: SupabaseLike, taskType: string,
     data.elements = (el.data ?? []) as Obj[];
     data.tracking_logs = (logs.data ?? []) as Obj[];
   }
+  // 查做了沒（2026-11-30）：政見＋候選頁（SQL progress_year_candidate_pages，驗票者呼叫同一支）
+  if (taskType === "progress_year_check" && policyId) {
+    const year = typeof target.progress_year === "number" ? target.progress_year : null;
+    const { data: pl } = await supabase.from("policies").select("*").eq("id", policyId).maybeSingle();
+    data.policy = pl ?? null;
+    if (year !== null) data.progress_year = year;
+    data.candidate_pages = year === null ? [] : await loadCandidatePages(supabase, policyId, year);
+  }
   if (taskType === "placeholder_politician" && pid) {
     // query-bounds: ok — 一個人的參選紀錄（一屆一筆）
     const { data: el } = await supabase.from("politician_elections")
@@ -1213,6 +1262,9 @@ export function correctionTargetSummary(
 export interface VerifyContextData {
   /** 協議 1.98.0：同上，排除被驗的那一筆本身 */
   pending_on_target?: PendingOnTarget;
+  /** 查做了沒的驗票（2026-11-30）：候選頁與被引用那一頁的全文 */
+  candidate_pages?: Obj[];
+  claimed_page_text?: string;
   politicians?: Obj[];
   elections?: Obj[];
   policies?: Obj[];
@@ -1521,6 +1573,18 @@ function shapeVerifyCurrentInner(contributionType: string, payload: Obj, data: V
         hint: "先看重複：similar_policies 是系統用**字面**相似度撈的，中文換句話說的重複它抓不到（實測「加速都市更新」與「都更5夠力」的字面相似度低於兩筆不重複的政見），所以請把 existing_policy_titles 整份看過再判斷。與其中一條實質重複（同一承諾換句話說）就投 disagree 並在 note 寫「重複於 <policy_id>」；只是主題相近、標的不同（不同醫院、不同路線）就照來源核對。來源一句話連著幾個承諾（「A 及 B」）時可以拆成幾條交：這一條只核它自己寫的那部分，只寫了其中一件而相符不算不完整，從同一句拆出來的兩條也不算重複（§2 第 10b 條）。先確認來源證明的是這個人、年份與職權都對得上：主題相符的政府網頁不等於這位候選人的政見，把他人或前任的政績當成這位的政見來源要投 disagree。**來源是選舉公報且為圖片版時，請截圖放大核對候選人自己那一欄，不要只看抽出來的文字**——公報圖片版常把相鄰候選人的政見黏在一起；也要確認這不是議員議會質詢、總質詢時提出的主張（那不是政見）",
       };
     case "policy_progress":
+      if (data.candidate_pages !== undefined) {
+        // 查做了沒的驗票：給同一批候選頁與被引用的那一頁全文，核對原句真的在那一頁、而且講的是這條政見
+        return {
+          policy: data.policy ? truncateFields(pick(data.policy, ["id", "title", "status", "progress", "last_updated", "description"])!, ["description"]) : null,
+          progress_year: payload.progress_year ?? null,
+          verdict: payload.verdict ?? null,
+          claimed: { document_id: payload.document_id ?? null, page_no: payload.page_no ?? null, quote: payload.quote ?? null },
+          claimed_page_text: typeof data.claimed_page_text === "string" ? data.claimed_page_text : null,
+          candidate_pages: shapeCandidatePages(data.candidate_pages),
+          hint: "驗查做了沒：①has_progress → 原句要逐字出現在 claimed_page_text，而且那句話講的是這條政見的事、是這個縣市政府的、是這個年度的，三點任一不對投 disagree；②no_public_progress → 看 candidate_pages 的摘錄與頁面，有任何一頁明明提到就投 disagree，只能說「這幾頁沒提到」，不能當成沒做；③document_unreadable → 頁面真的打不開或亂碼才同意。不推論跳票。",
+        };
+      }
       return {
         policy: data.policy ? truncateFields(pick(data.policy, ["id", "title", "status", "progress", "last_updated", "source_url", "description"])!, ["description"]) : null,
         recent_tracking_logs: (data.tracking_logs ?? []).slice(0, MAX_TRACKING_LOGS).map((l) => truncateFields(pick(l, ["date", "event", "description", "source_url"])!, ["description"])),
@@ -1884,6 +1948,15 @@ export async function fetchVerifyContext(supabase: SupabaseLike, contributionTyp
       ]);
       data.policy = pl.data ?? null;
       data.tracking_logs = logs.data ?? [];
+      // 查做了沒（2026-11-30）：驗票者拿到同一批候選頁，以及被引用的那一頁全文
+      if (typeof payload.progress_year === "number" && typeof payload.verdict === "string") {
+        data.candidate_pages = await loadCandidatePages(supabase, policyId, payload.progress_year);
+        if (typeof payload.document_id === "number" && typeof payload.page_no === "number") {
+          const { data: pg } = await supabase.from("official_document_pages").select("page_text")
+            .eq("document_id", payload.document_id).eq("page_no", payload.page_no).maybeSingle();
+          data.claimed_page_text = typeof pg?.page_text === "string" ? pg.page_text : undefined;
+        }
+      }
     }
   }
   if (contributionType === "policy_elements") {
