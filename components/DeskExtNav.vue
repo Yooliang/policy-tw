@@ -11,6 +11,8 @@ import { footerElections, taipeiDay } from '../lib/election-list'
 import { overviewItemOn } from '../lib/desk-sections'
 import { electionPath } from '../lib/election-regions'
 import { electionSegment, electionYearOfDate } from '../lib/election-route'
+import { INCUMBENTS_ON, incumbentsNavItem } from '../lib/incumbents'
+import { useIncumbentLevel } from '../composables/useIncumbentLevel'
 
 /**
  * 桌面版延伸欄（約 260px）：頂部是該區標題，下面是子項目。
@@ -36,8 +38,10 @@ const model = computed(() => (mounted.value && electionNav.value ? electionNav.v
 const person = computed(() => (mounted.value && route.name === 'politician' && personNav.value ? personNav.value.value : null))
 
 const link = (key: string, label: string, to: string): DeskItem => ({ key, label, to, active: false })
+// 「現任人員」排在「我的關注」之後、「數據分佈」之前；建置變數 VITE_INCUMBENTS_PAGE 沒開就不出現
+const incumbentsItem = incumbentsNavItem(INCUMBENTS_ON)
 const POLICY: DeskGroup[] = [
-  { key: 'policy', title: '政見', blocks: [[link('list', '全部政見', '/tracking'), link('relay', '政策脈絡', '/analysis'), link('mine', '我的關注', '/tracking?view=mine'), link('regional', '數據分佈', '/regional-data')]] },
+  { key: 'policy', title: '政見', blocks: [[link('list', '全部政見', '/tracking'), link('relay', '政策脈絡', '/analysis'), link('mine', '我的關注', '/tracking?view=mine'), ...(incumbentsItem ? [link(incumbentsItem.key, incumbentsItem.label, incumbentsItem.to)] : []), link('regional', '數據分佈', '/regional-data')]] },
 ]
 // 參與區三組（2026-10-31 小良哥）：看板／工作各頁的切換只在這裡與手機頁籤條（頁面內原本的切換列已拿掉）。
 const JOIN: DeskGroup[] = [
@@ -71,17 +75,25 @@ const genericElection = computed<DeskGroup[]>(() => {
 })
 // 搜尋區：目前沒有「近期搜尋」紀錄功能，先放連到搜尋頁的項目（2026-11-01）
 const searchGroup: DeskGroup = { key: 'search', title: '搜尋', blocks: [[link('recent', '近期搜尋', '/search')]] }
-const moreElection: DeskGroup = { key: 'more', title: '一覽', blocks: [[link('elections', '選舉一覽', '/elections'), link('politicians', '人物一覽', '/politicians'), link('parties', '政黨一覽', '/parties')]] }
+// 搜尋入口的「一覽」也放一個「現任人員」連結（開關開了才有）
+const moreElection: DeskGroup = { key: 'more', title: '一覽', blocks: [[link('elections', '選舉一覽', '/elections'), link('politicians', '人物一覽', '/politicians'), link('parties', '政黨一覽', '/parties'), ...(incumbentsItem ? [link('incumbents-more', incumbentsItem.label, incumbentsItem.to)] : [])]] }
 /** 人物一覽、政黨一覽只在建置時產生內容：用一般連結整頁載入預渲染那一份（lib/full-load.ts） */
 const FULL_LOAD = new Set(['/politicians', '/parties'])
 // 政見區的「篩選」：地區（三頁共用全站縣市）與分類（三頁都有，同一份全站狀態）是兩列入口，點了切換主區的方塊格（RegionCategoryPicker），
 // 右側印目前的選擇；兩頁的分類都不再攤在左欄（2026-11-19，改到主區方塊格）。
-const FILTER_ROUTES = new Set(['tracking', 'analysis', 'regional-data'])
+const FILTER_ROUTES = new Set(['tracking', 'analysis', 'regional-data', 'incumbents'])
 const filterGroup = computed<DeskGroup[]>(() => (FILTER_ROUTES.has(String(route.name)) ? [{ key: 'filter', title: '篩選', blocks: [] }] : []))
 const hasCategoryFilter = computed(() => true)
 const regionLabel = computed(() => (globalRegion.value === 'All' ? '全台' : globalRegion.value))
 // 分類是全站共用狀態（跨頁保留），預渲染與第一次 hydrate 都是「全部」，掛載後才由網址帶入
-const categoryLabel = computed(() => (globalCategory.value === 'All' ? '全部' : globalCategory.value))
+// 現任人員頁的「分類」改成「層級」：人物沒有政見分類，改篩縣市長／議員／鄉鎮市長／區長（狀態在 useIncumbentLevel）
+const { level: incumbentLevel } = useIncumbentLevel()
+const onIncumbents = computed(() => route.name === 'incumbents')
+const categoryRowName = computed(() => (onIncumbents.value ? '層級' : '分類'))
+const categoryLabel = computed(() => {
+  const v = onIncumbents.value ? incumbentLevel.value : globalCategory.value
+  return v === 'All' ? '全部' : v
+})
 function onFilterRow(which: 'region' | 'category') {
   togglePanel(which)
   closeDeskDrawer() // 窄桌面（< lg）延伸欄是抽屜：點了就收起抽屜，主區的方塊格才看得到
@@ -158,7 +170,7 @@ const itemClass = (on: boolean, dim = false) => [dim ? 'opacity-50' : '', 'block
             <span :class="['flex items-center gap-1 text-xs font-bold', globalRegion !== 'All' ? 'text-blue-600' : 'text-slate-400']">{{ regionLabel }}<ChevronRight :size="14" :class="filterPanel === 'region' ? 'rotate-90' : ''" /></span>
           </button>
           <button v-if="hasCategoryFilter" type="button" :class="filterRowClass(filterPanel === 'category')" :aria-expanded="filterPanel === 'category'" data-testid="desk-filter-category" @click="onFilterRow('category')">
-            <span>分類</span>
+            <span>{{ categoryRowName }}</span>
             <span :class="['flex min-w-0 items-center gap-1 text-xs font-bold', categoryLabel !== '全部' ? 'text-blue-600' : 'text-slate-400']"><span class="truncate">{{ categoryLabel }}</span><ChevronRight :size="14" class="shrink-0" :class="filterPanel === 'category' ? 'rotate-90' : ''" /></span>
           </button>
         </div>

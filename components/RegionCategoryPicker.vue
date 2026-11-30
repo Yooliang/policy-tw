@@ -22,8 +22,12 @@ const props = withDefaults(defineProps<{
   /** 格子上要不要印政見筆數（全部政見頁才印；數據分佈頁的篩選對象不是政見筆數） */
   showCounts?: boolean
   /** 呼叫端自己算格子上的數字（政策脈絡頁的脈絡條數）：給了就不用政見計數；回 null＝還沒載入、不印 */
+  /** 分類格的選項（'All' 之外）；沒給就是政見分類。現任人員頁用它放「層級」 */
+  categoryOptions?: readonly string[]
+  /** 分類這一組的名稱（預設「分類」；現任人員頁叫「層級」） */
+  categoryLabel?: string
   counter?: { region: (region: string, category: string) => number | null; category: (region: string, category: string) => number | null; unit: string; suffix: string }
-}>(), { category: 'All', categoryEnabled: false, showCounts: false, counter: undefined })
+}>(), { category: 'All', categoryEnabled: false, showCounts: false, counter: undefined, categoryOptions: undefined, categoryLabel: '分類' })
 const emit = defineEmits<{ (e: 'update:category', value: string): void }>()
 
 const { categories, policyRegionCounts, ensurePolicyRegionCounts } = useSupabase()
@@ -49,7 +53,7 @@ const regionCells = computed(() => [ALL_REGIONS, ...TAIWAN_COUNTIES].map(r => ({
   label: r === ALL_REGIONS ? '全台' : r,
   count: regionCount(r),
 })))
-const categoryCells = computed(() => ['All', ...categories.value].map(c => ({
+const categoryCells = computed(() => ['All', ...(props.categoryOptions ?? categories.value)].map(c => ({
   value: c,
   label: c === 'All' ? '全部' : c,
   count: categoryCount(c),
@@ -77,10 +81,10 @@ function pickCategory(c: string) { emit('update:category', c); closePanel() }
     </template>
     <template v-else>
       <div class="flex items-center justify-between mb-4">
-        <h4 class="text-sm font-black text-navy-900">選擇分類 <span v-if="scopeTotal !== null" class="font-bold text-slate-400">· {{ scopeLabel }} {{ fmt(scopeTotal) }} {{ suffix }}</span></h4>
+        <h4 class="text-sm font-black text-navy-900">選擇{{ categoryLabel }} <span v-if="scopeTotal !== null" class="font-bold text-slate-400">· {{ scopeLabel }} {{ fmt(scopeTotal) }} {{ suffix }}</span></h4>
         <button type="button" class="text-xs font-bold text-slate-400 hover:text-slate-600 flex items-center gap-1" @click="closePanel()">收起<X :size="14" /></button>
       </div>
-      <div class="grid grid-cols-4 gap-3" role="group" aria-label="選擇分類">
+      <div class="grid grid-cols-4 gap-3" role="group" :aria-label="`選擇${categoryLabel}`">
         <button v-for="c in categoryCells" :key="c.value" type="button" :class="cell(category === c.value)" :aria-pressed="category === c.value" :data-testid="`category-cell-${c.value}`" @click="pickCategory(c.value)">
           <p :class="nameClass(category === c.value)">{{ c.label }}</p>
           <p v-if="c.count !== null" :class="subClass(category === c.value)">{{ c.value === 'All' ? '共' : unit }} {{ fmt(c.count) }} {{ suffix }}</p>

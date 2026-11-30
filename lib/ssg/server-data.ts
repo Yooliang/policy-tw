@@ -28,6 +28,7 @@ import { electionSegment, segmentOfId } from '../election-route'
 import type { PartyAliasRow, PartyRegistry, PartyRow } from '../parties'
 import type { Matrix as PolicyMatrix } from '../md/dataset'
 import { supabasePublic } from '../supabase'
+import { INCUMBENTS_ON, INCUMBENTS_PATH } from '../incumbents'
 import { directoryFor, partyListFor } from './page-data'
 import { buildSitemapMeta } from '../sitemap'
 import { summarizePolicies } from '../policy-summary'
@@ -242,6 +243,9 @@ function computeStats(politicians: Politician[], base: DataSnapshot): DataStats 
 /** 靜態內容頁。工具頁（/verify /contributions /tasks /stats /ai /profile /auth/callback）刻意不預渲染。 */
 const STATIC_CONTENT_ROUTES = ['/', '/tracking', '/analysis', '/elections', '/community', '/regional-data', '/donation', '/skill', '/vision', '/privacy', '/terms', '/contact', '/sources', '/politicians', '/parties']
 
+/** 現任人員頁：開關開了才預渲染（只有標題與骨架）、進網站地圖；關著完全不出現 */
+const INCUMBENT_ROUTES = INCUMBENTS_ON ? [INCUMBENTS_PATH] : []
+
 const VILLAGE_CHIEF = '村里長'
 
 /** SSG_POLITICIANS=with-content 時只預渲染有實質內容的人（有簡介／口號／照片／政見，或非村里長）。預設 all。 */
@@ -332,6 +336,7 @@ export function collectRoutePaths(full: DataSnapshot): string[] {
   })
   const paths = [
     ...STATIC_CONTENT_ROUTES,
+    ...INCUMBENT_ROUTES,
     ...full.elections.map((e) => `/election/${electionSegment(e)}`),
     ...electionRegionRoutes(full),
     // 政見矩陣頁：內容頁要可收錄，預渲染（有資料才有這一頁；網址那一段與矩陣算的那一屆同一個 electionSegment）

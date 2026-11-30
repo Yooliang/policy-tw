@@ -32,6 +32,10 @@ const props = defineProps<{
    * 人物頁的「同選區候選人」用：整頁的 <img> 會被圖片搜尋當成本頁主圖，別人的臉不能掛在本人名下。選舉頁、鄉鎮頁是多人頁，照舊 <img>。
    */
   portraitAsBackground?: boolean
+  /** 點進人物頁時接在網址後面的參數（不含 ?），例如現任人員頁帶 election=2022；沒給就是原本的網址 */
+  linkQuery?: string
+  /** 不印底部的承諾數色帶（現任人員頁：那一排印的是「這一屆參選的承諾」，跟現任名單無關） */
+  hidePledgeCount?: boolean
   /**
    * 標題列的「政見 PK」按鈕連到哪裡（2026-10-06 維護者：拿掉「大頭照／清單」切換，同一個位置放這顆）：
    * 選舉頁「政見 PK」頁籤、已選好這個區塊的職位與選區、帶入這一組全部的參選人（網址規則在 lib/policy-compare.ts）。
@@ -213,7 +217,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
         <div class="p-3 text-left flex-1">
           <!-- 真的 <a>：預渲染 HTML 才有選舉頁 → 候選人頁的連結給爬蟲走（stretched link，整張卡都點得到）-->
           <h4 class="text-base font-bold text-navy-900 group-hover:text-violet-700 transition-colors">
-            <router-link :to="politicianLink(politician.id, electionId, FOCUS_ON)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
+            <router-link :to="linkQuery ? `/politician/${politician.id}?${linkQuery}` : politicianLink(politician.id, electionId, FOCUS_ON)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
           </h4>
           <p class="text-xs text-slate-500 mt-0.5">{{ politician.party }}</p>
           <!-- 已登記以外的參選狀態（可能參選、當選、落選…）照舊文字標；已登記與有號次的已經標在照片上 -->
@@ -228,7 +232,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
 
         </div>
         <!-- 承諾數：整張卡寬的底部色帶，mt-auto 貼卡片最底，同列卡片內容高度不同也對齊 -->
-        <div :class="['mt-auto flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold text-left',
+        <div v-if="!hidePledgeCount" :class="['mt-auto flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold text-left',
                       (getPledgeCount(politician) ?? 0) > 0 ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-400']">
           <Megaphone :size="11" />
           <template v-if="getPledgeCount(politician) !== undefined"> {{ getPledgeCount(politician) }} 項{{ voted && politician.candidacyStatus === 'elected' ? '政見' : '承諾' }}</template>
