@@ -191,9 +191,9 @@
 <!-- spec task: issue_too_broad | contribution: policy_subtopics -->
 ### 拆分議題（`issue_too_broad` → `policy_subtopics`，1.110.0）
 
-串聯（依縣市、依議題看各級承諾）要比的是「同一件事」。某個縣市的某個大類議題（例：社會福利混了托育、敬老、生育）在 2026 的承諾超過門檻（目前 150 筆，還沒有細項的才算）就派這一件，一個縣市×議題一張。
+串聯（依縣市、依議題看各級承諾）要比的是「同一件事」。某個縣市的某個大類議題（例：社會福利混了托育、敬老、生育）在 2026 的承諾超過門檻（目前 150 筆，還沒有細項的才算）就派這一件，一個縣市×議題一張；**一張只列一小批（目前 25 筆，1.144.0 起，原本最多 200 筆）**，這批通過後才派下一批，已經開始拆的會拆到剩不到 10 筆為止。
 
-1. `target.policies` 是這批承諾（`policy_id`、`title`、`level`，一張最多列 `target.list_cap` 筆；`target.total` 是總筆數，剩下的下一輪再派）。`target.existing_subtopics` 是全站這個議題已經存在的細項名。
+1. `target.policies` 是這批承諾（`policy_id`、`title`、`level`，一張最多列 `target.list_cap` 筆；`target.total` 是這個縣市×議題還沒有細項的總筆數，剩下的下一批再派，這一批只要歸 `target.policies` 列出的）。`target.existing_subtopics` 是全站這個議題已經存在的細項名。
 2. 讀完承諾，提出 **2～6 個細項**（每個 2～12 字，不含頓號、逗號、斜線、空白）。**優先沿用 `existing_subtopics`**：意思一樣就用同一個名字，不要換同義詞另取（例如已有「托育」就不要再取「托嬰」）；真的沒有合適的才新取名。
 3. 逐筆歸類：一筆承諾只歸一個最貼切的細項；歸不進去的**不要放進** `assignments`，不要硬塞。大類議題不會被改，細項只是在大類底下再分一層（存在獨立欄位，不動承諾的 `tags`）。
 4. 交一份 `policy_subtopics`；`source_urls` 放 `target.source_url`（該縣市的議題串聯頁）。同儕驗證通過才落庫，系統不會自己寫標籤。

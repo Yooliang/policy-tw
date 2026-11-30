@@ -212,7 +212,7 @@ export const TASK_GUIDANCE: Record<string, string> = {
   // 地方基本統計（#508，2026-10-09）：縣市與鄉鎮市區缺人口／面積／總預算歲出／65歲以上比例
   // 議題過寬拆細項（policy-ops#173 P1，2026-11-02）：某縣市×議題的承諾太多，請提細項標籤並逐筆歸類
   issue_too_broad:
-    "target.policies 是這個縣市這個大類議題（target.issue）底下還沒有細項的承諾（policy_id、title、level），target.total 是總筆數（清單最多列 target.list_cap 筆）。" +
+    "target.policies 是這個縣市這個大類議題（target.issue）底下還沒有細項的承諾（policy_id、title、level），target.total 是還沒有細項的總筆數，清單一次只列一小批（最多 target.list_cap 筆），這批通過後才派下一批，只要歸清單上的承諾。" +
     "請讀完承諾，提出 2～6 個細項標籤（每個 2～12 字，例如「托育」「敬老津貼」；不含頓號、逗號、斜線、空白），再逐筆歸類。" +
     "**target.existing_subtopics 是全站這個議題已經存在的細項名，優先沿用**（意思一樣就用同一個名字，不要換同義詞另取）；真的沒有合適的才新取名。" +
     "一筆承諾只歸一個最貼切的細項；歸不進去的就不要放進 assignments（不要硬塞）。大類議題不會被改，細項是在大類底下再分一層。" +
