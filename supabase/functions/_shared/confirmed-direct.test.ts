@@ -27,7 +27,7 @@ async function exemptMig(): Promise<string> {
   throw new Error("migration not found");
 }
 
-async function ladderDb(notFound: readonly number[] = CHECK_LADDER_DAYS.not_found, confirmed: readonly number[] = CHECK_LADDER_DAYS.confirmed) {
+async function ladderDb(notFound: readonly number[] = CHECK_LADDER_DAYS.not_found, confirmed: readonly number[] = [5, 10]) {
   const sql = await mig();
   const db = new PGlite();
   await db.exec(`
@@ -58,13 +58,13 @@ async function walk(db: PGlite, taskId: string, outcomes: string[]): Promise<num
   return out;
 }
 
-Deno.test("A1 SQL 設定表現值＝TS CHECK_LADDER_DAYS（初值 20261109150000：confirmed 5/10；not_found 初值 5/10/20，20261129060000 改 30/60/120）", async () => {
+Deno.test("A1 SQL 設定表現值＝TS CHECK_LADDER_DAYS（初值 20261109150000：confirmed 5/10；not_found 初值 5/10/20，20261129060000 改 30/60/120；confirmed 20261130175000 改 30/60/120）", async () => {
   const sql = await mig();
   const tail = sql.slice(sql.indexOf("INSERT INTO task_check_ladder_settings"));
   const parse = (s: string) => s.split(",").map((x) => Number(x.trim()));
   const mc = /'confirmed', ARRAY\[([0-9, ]+)\]/.exec(tail);
   assert(mc, "confirmed");
-  assertEquals(parse(mc![1]), [...CHECK_LADDER_DAYS.confirmed]);
+  assertEquals(parse(mc![1]), [5, 10]); // confirmed 初值；現值來自 20261130175000 的 UPDATE（下面）
   const mn = /'not_found', ARRAY\[([0-9, ]+)\]/.exec(tail);
   assert(mn, "not_found 初值");
   assertEquals(parse(mn![1]), [5, 10, 20]);
@@ -74,8 +74,14 @@ Deno.test("A1 SQL 設定表現值＝TS CHECK_LADDER_DAYS（初值 20261109150000
   const mu = /^UPDATE task_check_ladder_settings SET days = ARRAY\[([0-9, ]+)\] WHERE outcome = 'not_found'/m.exec(updSql);
   assert(mu, "20261129060000 的 UPDATE");
   assertEquals(parse(mu![1]), [...CHECK_LADDER_DAYS.not_found]);
+  // confirmed 的現值：20261130175000（屆別不符收緊）把 5/10 改成 30/60/120，與 not_found 一致
+  let upd2 = "";
+  for await (const e of Deno.readDir(MIGRATIONS)) if (e.name.startsWith("20261130175000")) upd2 = (await Deno.readTextFile(new URL(e.name, MIGRATIONS))).replace(/\r\n/g, "\n");
+  const mu2 = /^UPDATE task_check_ladder_settings SET days = ARRAY\[([0-9, ]+)\] WHERE outcome = 'confirmed'/m.exec(upd2);
+  assert(mu2, "20261130175000 的 UPDATE");
+  assertEquals(parse(mu2![1]), [...CHECK_LADDER_DAYS.confirmed]);
   assertEquals([...CHECK_LADDER_DAYS.not_found], [30, 60, 120]);
-  assertEquals([...CHECK_LADDER_DAYS.confirmed], [5, 10]);
+  assertEquals([...CHECK_LADDER_DAYS.confirmed], [30, 60, 120]);
 });
 
 Deno.test("A2 例外清單 SQL 與 TS 一致", async () => {

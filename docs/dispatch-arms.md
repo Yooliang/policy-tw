@@ -388,3 +388,12 @@ SELECT * FROM lease_outcomes_7d ORDER BY expired DESC LIMIT 30;
 - **插隊** 400 天（三個 `queue_settings` 值），月基準用最近一場未來選舉的月；**驗證票**＝月基準＋母任務層級＋19（`verify_priority_seconds` 0，領先折進入列時凍結的基準）。
 - 例（2026-12 的選舉）：國政 `policy_missing` ＝ 7,200＋170＋15 天；市区町村 `avatar_missing` ＝ 7,200＋130＋10 天。
 - 舊的 `priority:<臂>` 規則秒數不再被讀；改值要改 `task_band_seconds` 家族函式的 migration。
+
+## 屆別不符臂 mismatch 的開題條件（2026-11-30 收緊，`20261130175000_mismatch_arm_tighten.sql`）
+
+臂 mismatch（任務型別 `policy_election_mismatch`，task_id `auto:policy_election_mismatch:<政見 id>`）有五個來源，任一命中就開題：`by_date`（提出日期晚於投票日且當事人該屆沒當選）、`by_jev`（系統 AI 判斷把握 ≥0.8 覺得屆別比較像另一屆）、`by_future`（任內施政掛在還沒投票的選舉）、`by_no_candidacy`（競選承諾掛的那屆沒有參選紀錄）、`by_not_elected`（任內施政掛的那屆沒當選）。
+
+- **`by_jev` 加條件**：政見的主要出處（`source_refs` role＝primary）是選舉公報（`source_doc_kind`＝election_bulletin），且網址裡的民國年資料夾（`/115/`、`/111年`、百分比編碼的年）＝所掛那一屆 `elections.bulletin_dir`，就不開題——屆別本來就對，AI 猜錯。查因：池 1,049 列裡 971 列只靠 `by_jev`，約 947 列公報年份＝屆別；兩天 388 件交件 99% no_change。其他四個來源不動；沒有公報出處或 `elections` 沒填 `bulletin_dir` 的屆別行為不變（新增選舉要補 `bulletin_dir` 才享受這條）。
+- **兩支函式一起改**：整表版 `contribution_auto_tasks_mismatch()`（reconcile 與總表的基準）與按鍵版 `dispatch_gap_recompute_mismatch(text[])`（觸發器重算）。臂是 live，遷移內已做一次整臂對齊，池當場縮減（約 1,049 → 約 100）。
+- **冷卻**：查核階梯 `confirmed`（查了沒改）由 5／10 天改為 30／60／120 天，與 `not_found` 一致；全域設定、所有臂一起變，階梯結案仍是第 4 次。
+- 守門：`mismatch-arm-tighten.test.ts`、`confirmed-direct.test.ts` A1。
