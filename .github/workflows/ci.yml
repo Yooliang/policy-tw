@@ -91,6 +91,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # 整份有政見人物先讀預產檔（預設關；儲存庫變數設 on 並重新部署才開，見 politicians-bundle.yml）
+          VITE_POLITICIANS_BUNDLE_STATIC: ${{ vars.VITE_POLITICIANS_BUNDLE_STATIC }}
         run: pnpm build
       # 建一次就好（2026-09-24 維護者）：部署 job 直接拿這份，不再自己重建一次
       - name: 保留建置結果給部署用

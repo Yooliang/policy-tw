@@ -94,11 +94,25 @@ Deno.test("A2 roster_diff_findings 與 PR-2 版只差七處臂函式呼叫", asy
   assertEquals(fnText(mig, "roster_diff_findings").split("\n"), expect.split("\n"));
 });
 
-Deno.test("A3 沒被後面的遷移蓋掉；原臂函式一個字沒動（本支不重定義它們）", async () => {
+/** 函式本體（AS $$ 之後）；孿生版拿掉鍵過濾那幾行就要等於原臂 */
+const bodyLines = (sql: string, name: string) => {
+  const t = fnText(sql, name);
+  return t.slice(t.indexOf("AS $$")).split("\n");
+};
+const keyOnly = (line: string) => line.trim().startsWith("AND (p_keys IS NULL") || line.trim() === "AND EXISTS (SELECT 1 FROM missing)";
+
+Deno.test("A3 後面的遷移要改臂函式，原臂與孿生版同一支一起改、只差鍵過濾；原臂函式本支一個字沒動", async () => {
   for (const n of await migrationNames()) {
     if (n <= MIG_NAME) continue;
     const sql = await readMig(n);
-    for (const a of ARMS) assert(!sql.includes(`CREATE OR REPLACE FUNCTION ${a.name}(`) && !sql.includes(`CREATE OR REPLACE FUNCTION ${twinName(a.name)}(`), `${n} 重定義了 ${a.name}，孿生函式要同步`);
+    for (const a of ARMS) {
+      const orig = sql.includes(`CREATE OR REPLACE FUNCTION ${a.name}(`);
+      const twin = sql.includes(`CREATE OR REPLACE FUNCTION ${twinName(a.name)}(`);
+      assertEquals(twin, orig, `${n} 只重定義了 ${a.name} 的其中一版，原臂與孿生函式要同步`);
+      if (!orig) continue;
+      assertEquals(bodyLines(sql, twinName(a.name)).filter((l) => !keyOnly(l)), bodyLines(sql, a.name).filter((l) => !keyOnly(l)),
+        `${n} 的 ${a.name} 原臂與孿生版除了鍵過濾還有別的差異`);
+    }
     assert(!sql.includes("CREATE OR REPLACE FUNCTION roster_diff_findings("), `${n} 重定義了 roster_diff_findings`);
   }
   for (const a of ARMS) {

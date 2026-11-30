@@ -241,7 +241,9 @@ async function sigDb(editNew: (s: string) => string = (s) => s): Promise<PGlite>
   `);
   await d.exec(await latestFn("cec_name_norm"));
   await d.exec(await latestFn("cec_name_key"));
-  await d.exec(await latestFn("election_result_cec_matches"));
+  // 訊號 ① 的整批連接照當時的比對規則（cec_name_key）。20261130215900 起結果比對換 cec_result_name_key，掛錯人訊號沒有跟，
+  // 所以舊定義這一邊釘在換鍵之前的比對函式
+  await d.exec(await latestFn("election_result_cec_matches", "20261130215900_cec_result_name_key.sql"));
   const prev = await latestFn("candidacy_owner_mismatch_signals", MIG);
   await d.exec(asOld(prev, "candidacy_owner_mismatch_signals", "old_sig"));
   await d.exec(asOld(editNew(fnText(SQL, "candidacy_owner_mismatch_signals")), "candidacy_owner_mismatch_signals", "new_sig"));

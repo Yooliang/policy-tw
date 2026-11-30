@@ -267,6 +267,12 @@ export const TASK_GUIDANCE: Record<string, string> = {
     "找不到這條政見的原文 → no_change，outcome=not_found，checked_urls 列你找過的地方。" +
     gazetteImageNote,
 
+  progress_year_check:
+    "「查做了沒」：這條是縣市長 2022 年當選時的政見，請拿縣市政府 target.progress_year 年度的官方文件核對有沒有提到進度。系統已挑好最多 5 頁候選頁，在 current.candidate_pages（文件 id、頁碼、摘錄）。" +
+    "只讀這幾頁，**用 policy_progress 交，帶 progress_year、verdict 與 policy_id**：①某頁寫到做了什麼 → verdict=has_progress，附 document_id、page_no、quote（那一頁裡逐字抄下的原句，8～400 字，不改寫不拼接；系統拿原句比那一頁全文，對不上整筆退），再填 status／progress／date／note；" +
+    "②候選頁都沒提到 → verdict=no_public_progress，note 寫你看了哪幾頁（只代表這幾頁沒提到，不是沒做）；③頁面打不開、空白或亂碼 → verdict=document_unreadable。" +
+    "**不推論跳票，不是沒做就不要寫沒做。**一題交一筆。",
+
   deadline_due:
     "這條政見原文寫了達成期限（target.deadline_text，換算 target.deadline_date），期限已經過了，期限之後卻沒有任何進度紀錄。請查**期限到了做到沒有**：施政報告、議會或立法院的議事紀錄與質詢、預算書與決算書、新聞。" +
     "查到結果就用 policy_progress 交：date 填事件日期（不是今天）；status 依來源寫的結果填——做完了 Achieved、做了一部分還在做 In Progress、延宕或卡住 Stalled、確定放棄或做不到 Failed；note 寫清楚跟期限比的結果（例：「原訂 2025 年底完工，2026-03 才通車」）。" +
@@ -409,7 +415,7 @@ export const PAYLOAD_SHAPE: Record<string, string> = {
     "payload：politician_id 或 name、election_id（選舉年份）、election_type、region、candidate_status。已投票的屆別可加 election_result、cand_no、position（得票數、得票率不收）。" +
     "election_type 是縣市議員的話可加 electoral_district（第NN選舉區；伺服器會自動統一寫法，沒填也會從 position 抽）。",
   policy_progress:
-    "payload：policy_id、status、progress（進度說明）、date、note。",
+    "payload：policy_id、status、progress（進度說明）、date、note。查做了沒（任務 progress_year_check）另帶 progress_year、verdict（has_progress／no_public_progress／document_unreadable）；has_progress 再帶 document_id、page_no、quote（逐字原句）。",
   correction:
     "payload：target_table、target_id、changes[]（每項 {field, current_value, correct_value}）、reason。",
   removal:
@@ -892,6 +898,19 @@ function buildPayload(
       };
     }
     case "policy_progress":
+      if (t.progress_year !== undefined) {
+        return {
+          policy_id: t.policy_id ?? rowId ?? "（政見 id）",
+          progress_year: t.progress_year,
+          verdict: "（has_progress／no_public_progress／document_unreadable）",
+          document_id: "（has_progress 才填：候選頁的文件 id）",
+          page_no: "（has_progress 才填：頁碼）",
+          quote: "（has_progress 才填：該頁逐字原句 8～400 字）",
+          status: "（has_progress 才填：In Progress／Achieved／Stalled／Failed）",
+          date: "（has_progress 才填：YYYY-MM-DD）",
+          note: "（10 字以上：看了哪幾頁、做了什麼）",
+        };
+      }
       return {
         policy_id: t.policy_id ?? rowId ?? "（政見 id）",
         status: "（In Progress／Achieved／Stalled／Failed）",
@@ -983,6 +1002,7 @@ export const TASK_BRANCHES: Record<string, string[]> = {
   // 名單清查（2026-11-01 起併進名冊類差異，target.items 逐項各用既有型別交件）：同一個單位清查底下可能出現這幾種
   roster_check: ["roster_check", "candidacy", "correction", "election_results", "reassign_candidacy", "no_change"],
   progress_stale: ["policy_progress", "candidacy", "removal", "no_change"],
+  progress_year_check: ["policy_progress", "no_change"],
   policy_election_missing: ["correction", "no_change"],
   policy_election_mismatch: ["correction", "no_change"],
   news_sweep: ["policy", "policy_progress", "no_change"],

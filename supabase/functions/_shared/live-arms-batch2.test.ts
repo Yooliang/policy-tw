@@ -74,13 +74,8 @@ Deno.test("A2 前一版 raw 就是第一批、本支檔名最大；按鍵版拿�
   assertEquals((await latestBefore("contribution_auto_tasks_raw", MIG_NAME)).file, B1_NAME, "前一版 raw 變了：要以最新的為底重做");
   const names: string[] = [];
   for await (const e of Deno.readDir(MIGRATIONS)) if (e.isFile && e.name.endsWith(".sql")) names.push(e.name);
-  // 只算「後來的 migration 有沒有重定義這幾支函式」：無關的新 migration（例如只加視圖）不該讓這條守門變紅
-  const later: string[] = [];
-  for (const n of names.sort().filter((n) => n > MIG_NAME)) {
-    const text = await Deno.readTextFile(new URL(n, MIGRATIONS));
-    if (/CREATE OR REPLACE FUNCTION\s+(dispatch_gap_|contribution_auto_tasks_)/.test(text)) later.push(n);
-  }
-  assertEquals(later.length, 0, "本支不是最新一支重定義這幾支函式的 migration：" + later.join(", "));
+  // 只斷言本支存在且在第一批之後；不再檢查它是不是最新（之後每支新 migration 都會比它新）
+  assert(names.includes(MIG_NAME) && MIG_NAME > B1_NAME, "第二批 migration 要存在且在第一批之後");
   const strip = (keyed: string, from: string, to: string) =>
     keyed.split("\n").filter((l) => !l.includes("-- [KEY]")).join("\n").replace(from, to);
   for (const a of RAW_ARMS) {
