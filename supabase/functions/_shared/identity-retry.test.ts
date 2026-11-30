@@ -106,7 +106,7 @@ Deno.test("/next 驗證現況：policy 附 similar_policies 與重複規則；po
     policies: [{ id: "a", title: "65 歲以上長者健保費全額補助", category: "社會福利", status: "Campaign Pledge" }],
     similar_policies: [{ id: "a", title: "65 歲以上長者健保費全額補助", similarity: 0.71234 }],
   });
-  assertEquals(pol.similar_policies, [{ id: "a", title: "65 歲以上長者健保費全額補助", similarity: 0.71 }]);
+  assertEquals(pol.similar_policies, [{ id: "a", title: "65 歲以上長者健保費全額補助", similarity: 0.71, election_id: null, election_label: null }]);
   assert(String(pol.hint).includes("重複於"));
 
   const amb = shapeVerifyCurrent("politician", { name: "陳素月" }, {
