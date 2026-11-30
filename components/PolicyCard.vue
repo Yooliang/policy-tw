@@ -32,7 +32,11 @@ const props = withDefaults(defineProps<{
    * 施政紀錄那一區有執行中／已完成／規劃中，標籤在那裡才有資訊。
    */
   showStatus?: boolean
-}>(), { showPolitician: true, showStatus: true })
+  /** 右上角斜角緞帶，字＝這一條的階段（承諾／政見／施政）。目前只有人物頁的年度分頁開 */
+  ribbon?: boolean
+  /** 整張卡灰階淡化（那一屆已確定沒當選）；照樣可點 */
+  muted?: boolean
+}>(), { showPolitician: true, showStatus: true, ribbon: false, muted: false })
 
 // 階段（lib/policy-stage.ts）：承諾版型＝還在承諾（選前、落選／退選、結果待補）；當選者那一屆與任內施政走政見卡（#672 R8）。
 // 版型與字眼都讀這一個值，不再比 status
@@ -84,6 +88,13 @@ const stanceLabel = computed(() => (stanceTotal.value > 0
   ? `支持 ${props.policy.stanceSupport ?? 0}、反對 ${props.policy.stanceOppose ?? 0}（支持 ${Math.round(supportPct.value)}%）`
   : '還沒有人表態'))
 
+const hasTopRow = computed(() => (props.showPolitician && personFirst.value) || (!props.showPolitician && props.showStatus))
+const frameClass = computed(() => {
+  if (props.muted) return 'bg-slate-100 border-slate-300 grayscale'
+  return `bg-white ${isCampaign.value ? 'border-violet-100 hover:border-violet-300' : 'border-slate-200 hover:border-blue-300'}`
+})
+const ribbonColor = computed(() => (props.muted ? 'bg-slate-600' : isCampaign.value ? 'bg-violet-600' : 'bg-blue-600'))
+
 const toggleCheckpoint = (e: Event) => {
   e.stopPropagation()
   toggle(props.policy.id)
@@ -92,8 +103,9 @@ const toggleCheckpoint = (e: Event) => {
 
 <template>
   <div
-    :class="`bg-white rounded-2xl border shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer overflow-hidden group relative flex flex-col h-full ${isCampaign ? 'border-violet-100 hover:border-violet-300' : 'border-slate-200 hover:border-blue-300'}`"
+    :class="`rounded-2xl border shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer overflow-hidden group relative flex flex-col h-full ${frameClass}`"
   >
+    <span v-if="ribbon" :class="['pointer-events-none absolute top-3.5 -right-9 w-32 rotate-45 py-0.5 text-center text-xs font-black tracking-widest text-white shadow', ribbonColor]" data-testid="stage-ribbon">{{ word }}</span>
     <!-- 整張卡可點靠標題那個 <router-link> 的 ::after 蓋滿整張卡（stretched link，2026-09-30）：
          原本是外層 div @click="router.push"，預渲染出來的 HTML 沒有 <a href>，
          Search Console 整站內部連結只剩 28 個。星星按鈕墊 relative z-10 浮在上面，照樣按得到。 -->
@@ -101,7 +113,7 @@ const toggleCheckpoint = (e: Event) => {
     <!-- 小卡下面沒有期待度長條，容器的底部內距與下面那行的 mb 會疊成一片空白 -->
     <div :class="['px-6 pt-6 flex-1 flex flex-col', isPastCampaign ? 'pb-2' : 'pb-6']">
       <!-- 頂排：人為主（第 3 種）才有頭像＋姓名＋政黨；人物頁（第 1 種）只有狀態標籤；標題為主軸（第 2 種）整排不印 -->
-      <div v-if="(props.showPolitician && personFirst) || (!props.showPolitician && props.showStatus)" :class="['flex items-start mb-4', props.showPolitician ? 'justify-between' : 'justify-start']">
+      <div v-if="hasTopRow" :class="['flex items-start mb-4', props.showPolitician ? 'justify-between' : 'justify-start']">
         <div v-if="props.showPolitician" class="flex items-center gap-3">
           <Avatar :src="politician.avatarUrl" :name="politician.name" size="sm" class="border-2 border-slate-50 shadow-sm" />
           <div class="text-left">
@@ -113,7 +125,8 @@ const toggleCheckpoint = (e: Event) => {
       </div>
 
       <!-- 收藏星星跟標題同一行：原本浮在右上角、還要 hover 才出現，跟狀態標籤也會疊到 -->
-      <div class="flex items-start gap-2 mb-3">
+      <!-- 沒有頂排時標題那一行讓出右上角，星星與標題不被緞帶蓋到 -->
+      <div :class="['flex items-start gap-2 mb-3', ribbon && !hasTopRow ? 'pr-9' : '']">
         <h3 :class="`flex-1 min-w-0 break-words text-lg font-black leading-tight transition-colors ${isCampaign ? 'text-violet-900 group-hover:text-violet-700' : 'text-navy-900 group-hover:text-blue-600'}`">
           <router-link :to="`/policy/${policy.id}`" class="after:absolute after:inset-0 after:content-['']">{{ policy.title }}</router-link>
         </h3>
@@ -128,11 +141,11 @@ const toggleCheckpoint = (e: Event) => {
         </button>
       </div>
 
-      <p class="text-sm text-slate-500 line-clamp-2 mb-6 h-10 leading-relaxed font-medium">
+      <p :class="['text-sm line-clamp-2 mb-6 h-10 leading-relaxed font-medium', muted ? 'text-slate-600' : 'text-slate-500']">
         {{ shortUrlsIn(policy.description) }}
       </p>
 
-      <div :class="['flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-black text-slate-400 uppercase tracking-widest', isPastCampaign ? 'mb-0' : 'mb-6']">
+      <div :class="['flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-black uppercase tracking-widest', muted ? 'text-slate-600' : 'text-slate-400', isPastCampaign ? 'mb-0' : 'mb-6']">
         <div class="flex items-center gap-1.5">
           <Calendar :size="12" class="text-slate-300" />
           <!-- 承諾的年份跟屆別走（分組、當選與否都看 election_id；2026-09-20 蔡培慧那筆提出日期 2026 卻標 2024，卡片自己打架），沒屆別才退回提出日期 -->
