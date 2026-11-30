@@ -11,6 +11,8 @@ import { getAvatarUrl } from '../../composables/useAvatar'
 import { thumbFor } from '../../composables/useAvatarThumb'
 import { officeTitles, withdrawalText } from '../../lib/politician-office'
 import { ballotLabel } from '../../lib/ballot-number'
+import { politicianLink } from '../../lib/politician-focus'
+import { FOCUS_ON } from '../../lib/politician-focus-flag'
 import { isElectionVoted } from '../../lib/policy-stage'
 
 // 根元素的 id（頁內錨點，人物頁麵包屑連到這裡）由呼叫端當 attribute 傳進來；scroll-mt-20 讓錨點捲到時不被置頂的導覽列蓋住
@@ -211,7 +213,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
         <div class="p-3 text-left flex-1">
           <!-- 真的 <a>：預渲染 HTML 才有選舉頁 → 候選人頁的連結給爬蟲走（stretched link，整張卡都點得到）-->
           <h4 class="text-base font-bold text-navy-900 group-hover:text-violet-700 transition-colors">
-            <router-link :to="`/politician/${politician.id}`" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
+            <router-link :to="politicianLink(politician.id, electionId, FOCUS_ON)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
           </h4>
           <p class="text-xs text-slate-500 mt-0.5">{{ politician.party }}</p>
           <!-- 已登記以外的參選狀態（可能參選、當選、落選…）照舊文字標；已登記與有號次的已經標在照片上 -->
