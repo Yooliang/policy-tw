@@ -7,7 +7,11 @@ import { useSupabase } from '../composables/useSupabase'
 import { footerElections, taipeiDay } from '../lib/election-list'
 import { electionPath } from '../lib/election-regions'
 import { electionSegment } from '../lib/election-route'
+import { INCUMBENTS_ON, incumbentsNavItem } from '../lib/incumbents'
 import AppearancePanel from './AppearancePanel.vue'
+
+// 「現任人員」連結：建置變數 VITE_INCUMBENTS_PAGE 沒開就不顯示
+const incumbentsItem = incumbentsNavItem(INCUMBENTS_ON)
 
 // 手機版左側抽屜選單（X 式版面）：頁首左邊的選單鈕、畫面左緣往右滑、分頁區在最左一頁再往右拉，都會把它拉出來。
 // 內容是 Footer 的連結加帳號、顯示設定與贊助；往左滑或點背板關閉。
@@ -88,6 +92,7 @@ const linkClass = 'block rounded-lg px-3 py-2.5 text-[15px] font-bold text-navy-
         <RouterLink to="/tracking" :class="linkClass">全部政見</RouterLink>
         <RouterLink to="/analysis" :class="linkClass">政策脈絡</RouterLink>
         <RouterLink to="/tracking?view=mine" :class="linkClass">我的關注</RouterLink>
+        <RouterLink v-if="incumbentsItem" :to="incumbentsItem.to" :class="linkClass">{{ incumbentsItem.label }}</RouterLink>
         <RouterLink to="/regional-data" :class="linkClass">數據分佈</RouterLink>
         <p class="px-3 pt-3 pb-1 text-xs font-black text-slate-400">選舉</p>
         <RouterLink v-for="e in electionList" :key="e.id" :to="electionPath(electionSegment(e))" :class="linkClass">{{ e.shortName }}</RouterLink>
