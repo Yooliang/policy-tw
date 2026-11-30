@@ -713,7 +713,7 @@ Deno.test("D4 起跑日 dispatch_start_on 預設 2026-11-29（一期只加欄；
   const db = await buildDb();
   assertEquals((await rows<{ d: string }>(db, `SELECT dispatch_start_on::text AS d FROM lineage_settings WHERE id = 1`))[0].d, "2026-11-29");
   for (const n of await migrationNames()) {
-    if (n === MIG_NAME || n === "20261120170000_lineage_arms_start_date.sql") continue;
+    if (n === MIG_NAME || n === "20261120170000_lineage_arms_start_date.sql" || n === "20261201010000_live_arms_batch4.sql") continue;  // 第四批：整表版與日期翻轉讀起跑日（守門在 live-arms-batch4.test.ts）
     assertFalse((await readMig(n)).includes("dispatch_start_on"), `${n} 不該讀 dispatch_start_on（只有二期那支讀）`);
   }
   assertFalse(code(MIG).replace(/ALTER TABLE lineage_settings[^;]*;/g, "").replace(/COMMENT ON COLUMN lineage_settings\.dispatch_start_on IS '[^']*';/g, "").replace(/'[^']*'/g, "").includes("dispatch_start_on"), "migration 本身只有 ADD COLUMN");
