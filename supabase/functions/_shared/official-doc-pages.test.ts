@@ -13,11 +13,15 @@
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 import { pg_trgm } from "npm:@electric-sql/pglite@0.2.17/contrib/pg_trgm";
-import { MAX_PAGE_CHARS, MAX_PAGES, parseIngestBody } from "./official-doc-ingest.ts";
+import {
+  COUNTY_NAMES, MAX_DOC_TYPE_CHARS, MAX_LABEL_CHARS, MAX_PAGE_CHARS, MAX_PAGES, MAX_SOURCE_URL_CHARS, parseIngestBody,
+} from "./official-doc-ingest.ts";
 
 const MIG_NAME = "20261130110000_official_document_pages.sql";
 const read = async (rel: string) => (await Deno.readTextFile(new URL(rel, import.meta.url))).replace(/\r\n/g, "\n");
 const MIG = await read(`../../migrations/${MIG_NAME}`);
+const GUARD_NAME = "20261130230500_official_doc_ingest_guard.sql";
+const GUARD = await read(`../../migrations/${GUARD_NAME}`);
 
 // 模擬 Supabase：public 新表預設把全部權限給 anon／authenticated／service_role（所以 migration 要明寫 REVOKE）
 const PRE = `
@@ -31,6 +35,7 @@ async function fresh(): Promise<PGlite> {
   const db = new PGlite({ extensions: { pg_trgm } });
   await db.exec(PRE);
   await db.exec(MIG);
+  await db.exec(GUARD);
   return db;
 }
 
@@ -61,6 +66,7 @@ const one = async <T>(db: PGlite, sql: string, params: unknown[] = []) => (await
 Deno.test("建表：兩張表、唯一鍵、全文索引存在，migration 可重套", async () => {
   const db = await fresh();
   await db.exec(MIG); // 重套不報錯
+  await db.exec(GUARD);
   const t = await db.query<{ table_name: string }>("SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY 1");
   assertEquals(t.rows.map((r) => r.table_name), ["official_document_pages", "official_documents"]);
   const idx = await db.query<{ indexname: string; indexdef: string }>("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname='public'");
@@ -93,6 +99,88 @@ Deno.test("灌入：新文件 inserted、同 sha256 不重灌、頁不足補齊�
   assertEquals(r4.status, "inserted");
   assert(r4.document_id !== r1.document_id);
   assertEquals((await one<{ n: number }>(db, "SELECT count(*)::int AS n FROM official_documents")).n, 2);
+});
+
+const snapshot = async (db: PGlite) => ({
+  docs: (await db.query("SELECT * FROM official_documents ORDER BY id")).rows,
+  pages: (await db.query("SELECT * FROM official_document_pages ORDER BY document_id, page_no")).rows,
+});
+
+Deno.test("同一文件頁數不同時拒收（少頁、多頁），資料不變；同頁數重送行為照舊", async () => {
+  const db = await fresh();
+  const r1 = await ingest(db, manifest(), PAGES3);
+  for (const missing of [false, true]) { // 頁已灌齊、缺頁兩種狀態都拒收
+    if (missing) await db.exec("DELETE FROM official_document_pages WHERE page_no = 3");
+    const before = await snapshot(db);
+    for (const n of [2, 4]) {
+      await assertRejects(() => ingest(db, manifest({}, n), pagesOf(...Array(n).fill("換掉的內容換掉的內容換掉的內容"))), Error, "page_count");
+    }
+    assertEquals(await snapshot(db), before);
+  }
+  const code = await ingest(db, manifest({}, 2), pagesOf("a", "b")).then(() => "", (e: { code?: string }) => e.code);
+  assertEquals(code, "22023");
+
+  assertEquals((await ingest(db, manifest(), PAGES3)).status, "completed");
+  const again = await ingest(db, manifest(), PAGES3);
+  assertEquals([again.document_id, again.status], [r1.document_id, "unchanged"]);
+
+  await db.exec("SET ROLE anon");
+  await assertRejects(() => ingest(db, manifest(), PAGES3), Error, "permission denied");
+  await db.exec("RESET ROLE");
+  assert((await one<{ d: boolean }>(db, "SELECT prosecdef AS d FROM pg_proc WHERE proname = 'official_document_ingest'")).d);
+});
+
+Deno.test("新 migration：lock_timeout、SECURITY DEFINER、權限照舊、可重套、有回滾", async () => {
+  const db = await fresh();
+  await db.exec(GUARD);
+  assert(/SET lock_timeout = '10s';/.test(GUARD));
+  assert(/SECURITY DEFINER SET search_path = public, pg_temp/.test(GUARD));
+  assert(/REVOKE ALL ON FUNCTION official_document_ingest\(JSONB, JSONB\) FROM PUBLIC, anon, authenticated;/.test(GUARD));
+  assert(/GRANT EXECUTE ON FUNCTION official_document_ingest\(JSONB, JSONB\) TO service_role;/.test(GUARD));
+  assert(!/cron\.schedule|CREATE TRIGGER|net\.http_/i.test(GUARD));
+  assert(GUARD.includes(`c_max_pages CONSTANT INTEGER := ${MAX_PAGES};`));
+  assert(GUARD.includes(`c_max_chars CONSTANT INTEGER := ${MAX_PAGE_CHARS};`));
+  await db.exec(await read("../../../docs/rollback/20261130230500_official_doc_ingest_guard_rollback.sql"));
+  assertEquals((await ingest(db, manifest(), PAGES3)).status, "inserted");
+});
+
+Deno.test("請求驗證：source_url 只收政府網站 https、county 只收 22 縣市、文字欄位有長度上限", () => {
+  const parse = (over: Record<string, unknown>) => parseIngestBody(JSON.stringify({ manifest: manifest(over), pages: PAGES3 }));
+  for (const url of [
+    "https://www.taichung.gov.tw/a.pdf", "https://ws.kcg.gov.tw/Download.ashx?u=a%20b&n=1", "https://WWW.MATSU.GOV.TW:443/a",
+    "https://www.gov.taipei/a", "https://www-ws.gov.taipei/Download.ashx?x=1",
+  ]) assert(parse({ source_url: url }).ok, url);
+  for (const url of [
+    "http://www.taichung.gov.tw/a.pdf", "file:///etc/x.gov.tw", "https://example.com/a.pdf", "https://gov.tw.example.com/a",
+    "https://examplegov.tw/a", "https://other.gov.taipei/a", "https://example.com/?u=https://a.gov.tw/", "https://a@www.taichung.gov.tw/a",
+    "https://example.com\\@a.gov.tw/", "https://www.taichung.gov.tw:8443/a", "https://.gov.tw/a", "https://www.taichung.gov.tw./a",
+    " https://www.taichung.gov.tw/a", "https://www.taichung.gov.tw/a b", "https://www.taichung.gov.tw/a\n",
+  ]) assert(!parse({ source_url: url }).ok, JSON.stringify(url));
+
+  assertEquals(COUNTY_NAMES.length, 22);
+  assertEquals(new Set(COUNTY_NAMES).size, 22);
+  for (const county of COUNTY_NAMES) assert(parse({ county }).ok, county);
+  for (const county of ["台北市", "台中市", "台南市", "台東縣"]) assert(parse({ county }).ok, county);
+  for (const county of ["台中", "臺中", "新北市 ", "測試縣"]) assert(!parse({ county }).ok, county);
+
+  const base = "https://a.gov.tw/";
+  const limits: [string, number, (n: number) => string][] = [
+    ["doc_type", MAX_DOC_TYPE_CHARS, (n) => "字".repeat(n)],
+    ["label", MAX_LABEL_CHARS, (n) => "字".repeat(n)],
+    ["source_url", MAX_SOURCE_URL_CHARS, (n) => base + "a".repeat(n - base.length)],
+  ];
+  for (const [key, max, make] of limits) {
+    assert(parse({ [key]: make(max) }).ok, `${key} 剛好上限`);
+    const over = parse({ [key]: make(max + 1) });
+    assert(!over.ok && over.error.includes(key), `${key} 超過上限`);
+  }
+  assert(!parse({ label: { a: 1 } }).ok);
+});
+
+Deno.test("請求驗證與授權方式無關：兩條授權路走同一個 parseIngestBody", async () => {
+  const src = await read("../official-doc-ingest/index.ts");
+  assertEquals(src.split("parseIngestBody(await req.text())").length - 1, 1);
+  assert(!src.includes("check.via"));
 });
 
 Deno.test("字數、needs_ocr 與可讀等級", async () => {
@@ -220,7 +308,7 @@ Deno.test("上限數字：TS 與 migration 是同一組", () => {
   assert(MIG.includes(`length(page_text) <= ${MAX_PAGE_CHARS}`));
 });
 
-Deno.test("接線：config.toml 有登記、函式只驗 service role、migration 有 lock_timeout 與回滾", async () => {
+Deno.test("接線：config.toml 有登記、函式收 service role 與指定的 GitHub OIDC、migration 有 lock_timeout 與回滾", async () => {
   const cfg = await read("../../config.toml");
   const m = /\[functions\.official-doc-ingest\]([\s\S]*?)(?=\n\[|$)/.exec(cfg);
   assert(m, "config.toml 要有 [functions.official-doc-ingest]");
@@ -228,7 +316,9 @@ Deno.test("接線：config.toml 有登記、函式只驗 service role、migratio
   assert(m[1].includes('entrypoint = "./functions/official-doc-ingest/index.ts"'));
 
   const src = await read("../official-doc-ingest/index.ts");
-  assert(src.includes("verifyCaller(req.headers, { serviceRoleKey })"), "只收 service role bearer，不收 cron secret");
+  assert(src.includes("verifyIngestCaller(req.headers, { serviceRoleKey, getKey: githubKeys })"), "service role 或 GitHub OIDC，不收 cron secret");
+  assert(src.indexOf("verifyIngestCaller(") < src.indexOf("req.text()"), "先驗身分才讀 body");
+  assert(!src.includes("policy:"), "線上用模組內寫死的放行條件，不從外面帶");
   assert(!src.includes("checkCronSecret"));
   assert(src.includes('rpc("official_document_ingest"'));
   assert(!/setInterval|EventSource|cron\.schedule/.test(src), "沒有排程或輪詢");

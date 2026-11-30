@@ -24,6 +24,7 @@ const SAMPLE = await read("20261127044115_dispatch_gap_compare_diff_sample.sql")
 const DOCS = await read("20261130110000_official_document_pages.sql");
 const MIG_NAME = "20261130215000_progress_year_arm.sql";
 const mig = await read(MIG_NAME);
+const INGEST_GUARD = await read("20261130230500_official_doc_ingest_guard.sql");
 
 // ── 假環境（同 dispatch-gaps-phase0b.test.ts）──
 const ARM_FNS = [
@@ -360,6 +361,25 @@ Deno.test("H 涵蓋：有文件／文件讀不到／沒收文件", async () => {
   assertEquals(by["新北市"], "有文件");
   assertEquals(by["高雄市"], "文件讀不到");
   assertEquals(by["臺中市"], "沒收文件");
+});
+
+Deno.test("H2 縣市寫法：用官方「臺」寫法灌入，regions 的「台」寫法查得到候選文件與涵蓋", async () => {
+  const db = await fresh();
+  await db.exec(INGEST_GUARD);
+  const counties = ["臺北市", "臺中市", "臺南市", "臺東縣"];
+  for (const [i, county] of counties.entries()) {
+    const regionName = county.replace("臺", "台");
+    await mayor(db, regionName, ["甲"]);
+    const label = i % 2 === 0 ? "112年度" : null; // 含年度與空 term_label 兩種
+    const manifest = { county, agency: "政府", doc_type: "施政報告", label, source_url: `https://example.gov.tw/${i}.pdf`, sha256: SHA, page_count: 1 };
+    const id = Number((await db.query<{ doc_id: number }>("SELECT doc_id FROM official_document_ingest($1::jsonb, $2::jsonb)",
+      [JSON.stringify(manifest), JSON.stringify([{ n: 1, text: "施政報告內容足夠十個字以上喔" }])])).rows[0].doc_id);
+    const found = (await db.query<{ v: number }>("SELECT progress_year_docs($1, 2023) AS v", [regionName])).rows.map((r) => Number(r.v));
+    assertEquals(found, [id], regionName);
+  }
+  const rows = (await db.query<{ county: string; status: string }>("SELECT county, status FROM progress_year_coverage()")).rows;
+  assertEquals(rows.length, counties.length);
+  assert(rows.every((r) => r.status === "有文件"));
 });
 
 // ───────────────────────── I 文字層 ─────────────────────────
