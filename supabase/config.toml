@@ -592,3 +592,9 @@ enabled = true
 # 強模型裁決（主控台）：維護者動作驗 Firebase ID Token、執行者動作驗 x-strong-lane-key，都不是 Supabase JWT，閘道不驗，函式自己驗。
 verify_jwt = false
 entrypoint = "./functions/strong-adjudicate/index.ts"
+
+[functions.official-doc-ingest]
+enabled = true
+# 官方文件逐頁文字灌入（沒有排程，policy-ops 上傳端手動呼叫）。閘道不驗 JWT，函式自己驗 service role bearer（恆定時間比對），驗不過一律 401
+verify_jwt = false
+entrypoint = "./functions/official-doc-ingest/index.ts"

@@ -52,7 +52,7 @@ Deno.test("next：第一次要 p_skip_held=true，沒別的可派時用 false �
   assert(NEXT.includes("p_skip_held: true"));
   assert(NEXT.includes("p_skip_held: false"));
   assert(NEXT.includes("orderVerifyByHold(out)"));
-  assertEquals(NEXT.split("refillHeld()").length - 1, 2, "submitFull 與任務給不出來兩處");
+  assertEquals(NEXT.split("refillHeld()").length - 1, 3, "submitFull、待驗上限（20261130170000）與任務給不出來三處");
 });
 
 // ── SQL（PGlite） ──

@@ -3,7 +3,7 @@ import { GROUP_MAX, groupVotesProblem, handleVerifyGroup, loadVerifyGroup, pickG
 import { PROTOCOL_VERSION } from "./protocol.ts";
 
 /**
- * 同公報組票（協議 1.145.0）：
+ * 同公報組票（協議 1.146.0）：
  *   A. 純函式 pickGroupMembers：同人同公報同代理同任務才併；不同公報、不同人、不同代理、爭議、已投過、自己交的、一人一包的都不併；上限
  *   B. loadVerifyGroup／registerGroupDispatch／skipGroupSiblings：用假的 supabase 驗 9 筆併成一張、不足 2 筆維持單張、整組寫派工紀錄、skip 放整組
  *   C. handleVerifyGroup：欄位錯整批 400（一筆都沒投）、逐筆照單筆規則投、部分被退回回 207、單筆格式不受影響
@@ -209,9 +209,9 @@ Deno.test("D1 接線：/next 派票時組票、skip 放整組；/report 有 vote
   assert(report.includes("handleVerifyGroup(") && report.includes("Array.isArray((body as Record<string, unknown>).votes)"));
 });
 
-Deno.test("D2 協議版號不低於 1.145.0，skill.md 與 skill-types.md 寫了組票", async () => {
+Deno.test("D2 協議版號不低於 1.146.0，skill.md 與 skill-types.md 寫了組票", async () => {
   const [maj, min] = PROTOCOL_VERSION.split(".").map(Number);
-  assert(maj > 1 || min >= 145);
+  assert(maj > 1 || min >= 146);
   const skill = await Deno.readTextFile(new URL("../../../public/skill.md", import.meta.url));
   const types = await Deno.readTextFile(new URL("../../../public/skill-types.md", import.meta.url));
   assert(skill.includes(`**版本**：${PROTOCOL_VERSION}`));
