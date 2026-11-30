@@ -67,7 +67,7 @@ Deno.test("A3 tail 與總表都帶 work_mem 與 hash_mem_multiplier；tail 簽�
   assert(MIG_NAME > TAIL_MIG);
   const defining: string[] = [];
   for (const n of await migrationNames()) if ((await readMig(n)).includes("CREATE OR REPLACE FUNCTION contribution_auto_tasks_arms_tail(")) defining.push(n);
-  assertEquals(defining.slice(-2), [TAIL_MIG, MIG_NAME], "tail 的最新定義不是這支：要以最新的為底重做");
+  assertEquals(defining.slice(-3), [TAIL_MIG, MIG_NAME, "20261201010000_live_arms_batch4.sql"], "tail 的定義順序變了：要以最新的為底重做（第四批 20261201010000 以本支為底，脈絡三支套上限）");
 });
 
 Deno.test("A4 set_mode 放行兩支輔助函式切 live，其他不在 activity_arm_names() 的名字照舊擋", () => {
