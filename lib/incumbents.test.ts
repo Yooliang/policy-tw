@@ -2,6 +2,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import {
   filterIncumbents, groupByLevel, incumbentsEnabled, incumbentsNavItem, incumbentsRouteMode, incumbentTitle,
   levelLabelOf, mapIncumbentRow, parseLevel, sortIncumbents, toPoliticianCard, countIncumbents,
+  incumbentRowsToShow, INCUMBENT_LEVELS, INCUMBENT_PREVIEW_TYPE,
   type IncumbentRow, type RawIncumbentRow,
 } from "./incumbents.ts";
 import { sectionTabsFor, MOBILE_SECTION_TABS, policyExtraTabs } from "./mobile-section-tabs.ts";
@@ -105,6 +106,29 @@ Deno.test("資料列轉換：空值不長出空欄位、地名正規化", () => 
   assertEquals("avatarUrl" in m, false);
   assertEquals("subRegion" in m, false);
   assertEquals("electionId" in m, false);
+});
+
+Deno.test("預渲染那一組是縣市長，而且是畫面上的第一組", () => {
+  assertEquals(INCUMBENT_PREVIEW_TYPE, "縣市長");
+  assertEquals(INCUMBENT_LEVELS[0].electionType, INCUMBENT_PREVIEW_TYPE);
+});
+
+Deno.test("畫哪些列：整份讀到前畫預渲染那一組（照畫面順序），讀到後換整份；整份是空的就是空的", () => {
+  const preview = [row({ name: "乙", region: "高雄市" }), row({ name: "丙", region: "台北市" })];
+  assertEquals(incumbentRowsToShow(null, preview).map((r) => r.name), ["丙", "乙"]);
+  assertEquals(preview.map((r) => r.name), ["乙", "丙"]); // 不改傳入的陣列
+  assertEquals(incumbentRowsToShow(null, null), []); // 站內換頁進來沒有快照＝照舊只有骨架
+  assertEquals(incumbentRowsToShow(ROWS, preview).length, ROWS.length);
+  assertEquals(incumbentRowsToShow([], preview), []);
+});
+
+Deno.test("預渲染接線：開關開著才撈首屏名單、/incumbents 的切片帶它、頁面讀它", () => {
+  const read = (p: string) => Deno.readTextFileSync(new URL(p, import.meta.url));
+  const server = read("./ssg/server-data.ts");
+  assertEquals(server.includes("INCUMBENTS_ON ? await loadIncumbentsForPrerender() : null"), true);
+  assertEquals(/case 'incumbents':[\s\S]{0,200}incumbentsPreview: full\.incumbentsPreview/.test(read("./ssg/page-data.ts")), true);
+  assertEquals(read("../composables/useSupabase.ts").includes("incumbentsPreview.value = snapshot.incumbentsPreview ?? null"), true);
+  assertEquals(read("../pages/Incumbents.vue").includes("incumbentRowsToShow(rows.value, incumbentsPreview.value)"), true);
 });
 
 Deno.test("網址 ?level=：只收四種層級，其他退回全部", () => {

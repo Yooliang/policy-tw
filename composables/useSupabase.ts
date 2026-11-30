@@ -36,6 +36,7 @@ import type { PolicySummary } from '../lib/policy-summary'
 import { countsStateFromPoliticians, rawPageHasCounts } from '../lib/policy-counts'
 import { mapRegionalStat, type RawRegionalStat, type RegionalStat } from '../lib/regional-stats'
 import { stageRowsFromCategory, type RegionalDataSet } from '../lib/regional-overview'
+import type { IncumbentRow } from '../lib/incumbents'
 
 // Cache key prefix (used for in-memory tracking only, no IndexedDB)
 const CACHE_KEY_PREFIX_ELECTION = 'politicians_election_'
@@ -147,6 +148,8 @@ const peopleIndex = ref<DirectoryGroupSummary[] | null>(null)
 const peopleGroup = ref<DirectoryGroup | null>(null)
 const partyList = ref<PartySummary[] | null>(null)
 const partyPage = ref<PartyPageData | null>(null)
+/** 現任人員頁（/incumbents）預渲染帶的首屏名單（縣市長）；沒帶＝null。整份由頁面掛載後自己讀 */
+const incumbentsPreview = shallowRef<IncumbentRow[] | null>(null)
 
 /**
  * 撈某一屆某縣市的名錄。只有縣市頁要（全台頁與鄉鎮頁不顯示名錄）。
@@ -1274,6 +1277,8 @@ export interface DataSnapshot {
   /** 政黨一覽、各黨頁（#346）。沒給＝這一頁不需要 */
   partyList?: PartySummary[]
   partyPage?: PartyPageData
+  /** 現任人員頁的首屏名單（只有 /incumbents 的切片有；開關關著建置端不撈） */
+  incumbentsPreview?: IncumbentRow[]
   /** 建置端專用：政黨表與寫法對照（資料庫的 parties／party_aliases，還沒上線時是 lib/party-seed.json）。不進頁面快照 */
   partyRegistry?: PartyRegistry
 }
@@ -1338,6 +1343,7 @@ export function applyDataSnapshot(snapshot: DataSnapshot): void {
   peopleGroup.value = snapshot.peopleGroup ?? null
   partyList.value = snapshot.partyList ?? null
   partyPage.value = snapshot.partyPage ?? null
+  incumbentsPreview.value = snapshot.incumbentsPreview ?? null
 }
 
 export function useSupabase() {
@@ -1629,6 +1635,8 @@ export function useSupabase() {
     peopleGroup,
     partyList,
     partyPage,
+    // 現任人員頁的首屏名單：只有預渲染的快照會帶
+    incumbentsPreview,
 
     fetchAll,
     getElectionById,

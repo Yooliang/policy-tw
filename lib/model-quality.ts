@@ -79,6 +79,7 @@ export const CONTRIBUTION_TYPE_LABEL: Readonly<Record<string, string>> = {
   lineage_event: '脈絡事件',
   party_info: '政黨資訊',
   regional_stat: '地區統計',
+  official_website: '當選者官網',
 }
 
 const n = (v: unknown): number => Number(v ?? 0) || 0

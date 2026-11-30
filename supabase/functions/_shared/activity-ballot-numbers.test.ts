@@ -123,7 +123,8 @@ Deno.test("A3 活動名清單＝P1 的清單加一個名字；新增一支臂的
   // 有人看才追（20261011120000）的三支流量臂不是 UNION 分支，是總表 keyed 那一段從來源臂換名出來的（traffic_watch_arm(來源臂)），守門見 traffic-watch-arms.test.ts
   const trafficArms = (await latestFn("activity_arm_names")).includes("'traffic:") ? ["traffic:progress_stale", "traffic:deadline_due", "traffic:term_policies"] : [];
   // 查做了沒臂（20261130215000）沒有即時算分支，只走總表的通用 live 分支，所以不在 UNION 標籤裡；守門見 progress-year-arm.test.ts
-  const liveOnlyArms = latestNames.includes("progress_year") ? ["progress_year"] : [];
+  // 當選者官網臂（20261130231000）同一做法：只走 live；守門見 official-websites-arm.test.ts
+  const liveOnlyArms = ["progress_year", "official_website"].filter((a) => latestNames.includes(a));
   assertEquals([...latestNames].sort(), [...latestTags, ...rawTypes.map((t) => `raw:${t}`), ...trafficArms, ...liveOnlyArms].sort(), "最新一版的清單與總表標籤＋raw 型別各說各話");
   assert(latestNames.includes("ballot_numbers") && latestTags.includes("ballot_numbers"));
   // 規則：直接種成窗口（不經過永遠開）

@@ -187,6 +187,7 @@ Deno.test("每一種貢獻型別都要有人話摘要，不能掉進「（型別
     regional_stat: { admin_code: "65000", stat_key: "population", year: 2024, value: 2800000, unit: "人" },
     policy_subtopics: { election_id: 2026, region: "高雄市", issue: "社會福利", subtopics: ["托育", "敬老"], assignments: [{ policy_id: "00000000-0000-4000-8000-000000000001", subtopic: "托育" }] },
     cand_numbers: { election_id: 2026, election_type: "縣市長", region: "台北市", items: [{ politician_election_id: 101, cand_no: 1 }] },
+    official_website: { politician_id: "00000000-0000-4000-8000-000000000001", url: "https://wang.example.tw/", note: "選舉公報印的網址，網站首頁寫著服務處。" },
   };
 
   for (const type of CONTRIBUTION_TYPES) {

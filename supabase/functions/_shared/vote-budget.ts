@@ -500,6 +500,22 @@ export const VOTE_DIMENSIONS: Record<string, Dimension[]> = {
     },
   ],
 
+  // 當選者官網（2026-12-01）：出錯的方式是「不是本人經營的網站」與「同名的另一位」
+  official_website: [
+    {
+      key: "not_own_site",
+      instructions: "這個網址是本人（或本人的服務處、競選辦公室）經營的官方網站嗎？還是支持者網頁、政黨或機關的介紹頁、新聞、整理網站？",
+      hit: { key: "third_party", means: "不是本人經營的網站" },
+      miss: { key: "own", means: "看得出是本人或本人團隊經營的網站" },
+    },
+    {
+      key: "wrong_person",
+      instructions: "網站上的人，跟任務指的這一位（縣市、職位）是同一個人嗎？還是同名的另一位？",
+      hit: { key: "different", means: "縣市或職位對不上，像是同名的另一位" },
+      miss: { key: "same", means: "姓名、縣市、職位對得上" },
+    },
+  ],
+
   // 地方基本統計（#508）：出錯的方式是「數字不是來源寫的那個」與「單位、年度對不上」
   regional_stat: [
     {

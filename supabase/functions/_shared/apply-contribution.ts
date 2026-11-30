@@ -28,6 +28,7 @@ import { closeTask, validateTaskInput } from "./task-admin.ts";
 import { createOrAttachTask } from "./create-or-attach-task.ts";
 import { isMultiPersonTarget, manualTaskIdOf, shouldCloseOnApplied } from "./task-fulfilment.ts";
 import { personCheckTaskId, resolveGroupPerson } from "./group-person.ts";
+import { checkOfficialSiteUrl, officialSiteKey } from "./official-website.ts";
 import { closeAdjudicationTasks, closeFixTasks } from "./adjudication.ts";
 import { applyPayloadCorrection, correctedSourceUrls as pickCorrectedSourceUrls, diffText, STRONG_REVIEWER } from "./strong-lane.ts";
 import { normalizeCorrection, splitNoOpChanges } from "./correction.ts";
@@ -1081,6 +1082,44 @@ async function applyRegionalStat(supabase: SupabaseLike, row: ContributionRow): 
   if (!inserted) throw new Error("regional_stats insert 沒有回傳");
   await recordInsert(supabase, ctx, "regional_stats", String(inserted.id), inserted);
   return { status: "applied", message: `新增 ${adminCode} ${year} 年的${label} ＝ ${value} ${unit}` };
+}
+
+// ── 當選者官網（2026-12-01，協議 1.150.0）──────────────────────────────
+/**
+ * 把本人的官方網站寫進 official_websites（一位一個網址一列）。網址守門再做一次（清單在 official-website.ts）；
+ * 人物併走了就寫到保留者；同一位已經有同一個網址 → superseded；被下架過的不自動復原。
+ * 寫進去之後 source-archive 才收得到它（存不存看 Edge secret 的名額，預設 0）。
+ */
+async function applyOfficialWebsite(supabase: SupabaseLike, row: ContributionRow): Promise<ApplyOutcome> {
+  const ctx = ctxOf(row);
+  const p = row.payload as Obj;
+  const site = checkOfficialSiteUrl(p.url);
+  if (!site.ok) return { status: "failed", message: site.message };
+  const id = str(p.politician_id);
+  if (!id) return { status: "failed", message: "official_website 要帶 politician_id" };
+  const politicianId = await followMergedInto(supabase, id);
+  const { data: person, error: personError } = await supabase.from("politicians").select("id, name").eq("id", politicianId).maybeSingle();
+  throwIf(personError, "politicians read");
+  if (!person) return { status: "failed", message: `找不到人物 ${id}` };
+
+  const { data: existing, error: readError } = await supabase.from("official_websites")
+    .select("id, url, status").eq("politician_id", politicianId).order("id", { ascending: true }).limit(100);
+  throwIf(readError, "official_websites read");
+  const key = officialSiteKey(site.url);
+  const same = ((existing ?? []) as Obj[]).find((w) => officialSiteKey(w.url) === key);
+  if (same) {
+    return same.status === "active"
+      ? { status: "superseded", message: `「${person.name}」已經登記了這個官網（別人先交了），不重複寫入` }
+      : { status: "disputed", message: `「${person.name}」的這個網址先前被下架，不自動復原；要復原請在說明裡寫理由請維護者處理` };
+  }
+
+  const { data: inserted, error } = await supabase.from("official_websites")
+    .insert({ politician_id: politicianId, url: site.url, source_urls: row.source_urls, contribution_id: row.id })
+    .select("id, politician_id, url, source_urls, status, contribution_id").maybeSingle();
+  throwIf(error, "official_websites insert");
+  if (!inserted) throw new Error("official_websites insert 沒有回傳");
+  await recordInsert(supabase, ctx, "official_websites", String(inserted.id), inserted);
+  return { status: "applied", politician_id: politicianId, message: `登記「${person.name}」的官網：${site.url}` };
 }
 
 // ── 議題拆分細項（policy-ops#173 P1，2026-11-02）────────────────────────────────
@@ -3000,6 +3039,7 @@ async function applyByType(supabase: SupabaseLike, row: ContributionRow): Promis
     case "lineage_stance": return await applyLineageStances(supabase, row);
     case "lineage_event": return await applyLineageEvents(supabase, row);
     case "regional_stat": return await applyRegionalStat(supabase, row);
+    case "official_website": return await applyOfficialWebsite(supabase, row);
     case "policy_subtopics": return await applyPolicySubtopics(supabase, row);
     default: return { status: "failed", message: `未知型別 ${row.contribution_type}` };
   }

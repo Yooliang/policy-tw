@@ -333,6 +333,11 @@ export async function precheckApplyTargets(
         }
         break;
       }
+      case "official_website": {
+        const pid = str(p.politician_id);
+        if (pid) politicianIds.add(pid);
+        break;
+      }
       // 現況：脈絡要在；撤回、取代指到的那一列也要在（只有這兩種才多查一次現況表）
       case "lineage_status": {
         const lid = str(p.lineage_id);
@@ -644,6 +649,11 @@ export async function precheckApplyTargets(
         }
         if (missing.length > 0) problems.push({ index: i, code: "target_not_found", path: "payload.items", message: `找不到這些參選紀錄：${missing.join("、")}——請照 current.items 的 politician_election_id 帶` });
         if (stray.length > 0) problems.push({ index: i, code: "apply_would_fail", path: "payload.items", message: `這些參選紀錄不是 ${electionId} ${electionType ?? ""} ${county} 的，這一筆只收同一個單位的人：${stray.join("、")}` });
+        break;
+      }
+      case "official_website": {
+        const pid = str(p.politician_id);
+        if (pid) checkPolitician(i, pid, "payload.politician_id", "無法登記官網：請照任務 target.politician_id 帶");
         break;
       }
       case "lineage_link": {

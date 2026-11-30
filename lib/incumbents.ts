@@ -37,6 +37,9 @@ export function incumbentsNavItem(on: boolean): { key: string; label: string; to
 }
 
 export interface IncumbentLevel { label: string; electionType: string }
+/** 預渲染只帶首屏那一組的職位別（縣市長，二十幾位）；整份約 1,100 人由瀏覽器進頁後讀。 */
+export const INCUMBENT_PREVIEW_TYPE = '縣市長'
+
 /** 層級（由上到下）：畫面用 label，資料庫的職位別是 electionType。 */
 export const INCUMBENT_LEVELS: readonly IncumbentLevel[] = [
   { label: '縣市長', electionType: '縣市長' },
@@ -114,6 +117,14 @@ export function sortIncumbents(rows: readonly IncumbentRow[]): IncumbentRow[] {
     || countyRank(a.region) - countyRank(b.region)
     || (a.subRegion ?? '').localeCompare(b.subRegion ?? '', 'zh-Hant')
     || a.name.localeCompare(b.name, 'zh-Hant'))
+}
+
+/**
+ * 畫面要畫哪些列：整份名單讀到之前畫預渲染帶的那一組（建置端與 hydrate 第一次畫的是同一份），讀到之後換成整份。
+ * 整份是空陣列＝真的沒有人，不退回預渲染那一組。
+ */
+export function incumbentRowsToShow(full: readonly IncumbentRow[] | null, preview: readonly IncumbentRow[] | null): IncumbentRow[] {
+  return full === null ? sortIncumbents(preview ?? []) : [...full]
 }
 
 /** 依層級分組（只回有人的層級），順序同 INCUMBENT_LEVELS。 */
