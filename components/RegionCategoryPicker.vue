@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useSupabase } from '../composables/useSupabase'
 import { useGlobalState } from '../composables/useGlobalState'
-import { useDeskFilterPanel } from '../composables/useDeskFilterPanel'
+import { useFloatingFilterPanel } from '../composables/useFloatingFilterPanel'
 import { ALL_REGIONS } from '../lib/policy-region'
 import { TAIWAN_COUNTIES } from '../lib/election-regions'
 import { categoryTotal, regionTotal } from '../lib/policy-region-counts'
@@ -11,8 +11,10 @@ import { categoryTotal, regionTotal } from '../lib/policy-region-counts'
 /**
  * 桌面版的「地區／分類」方塊格（md 以上；手機維持 Hero 內既有的選擇器）。
  * 開關在左欄（useDeskFilterPanel）：地區＝全台＋22 縣市，分類＝全部＋各分類；每格附政見筆數（showCounts 時）。
- * 選了就收起；縣市是全站共用的 globalRegion，分類由頁面用 v-model:category 接。
- * 這個元件只出現在 md 以上，預渲染與 hydrate 時面板一律是收起的，所以不會有 hydration 不一致。
+ * 浮在目前可視範圍的內容區上（捲到哪裡開都看得到，不動捲動位置）；選了、點外面或按 Esc 就收起。
+ * 縣市是全站共用的 globalRegion，分類由頁面用 v-model:category 接。
+ * 模板裡的錨點只標出內容欄的位置，浮層本身 Teleport 到 body；只出現在 md 以上，
+ * 預渲染與 hydrate 時面板一律是收起的，所以不會有 hydration 不一致。
  */
 const props = withDefaults(defineProps<{
   /** 目前分類（'All'＝全部）；沒有分類入口的頁不給 */
@@ -32,10 +34,14 @@ const emit = defineEmits<{ (e: 'update:category', value: string): void }>()
 
 const { categories, policyRegionCounts, ensurePolicyRegionCounts } = useSupabase()
 const { globalRegion, setGlobalRegion } = useGlobalState()
-const { panel, closePanel } = useDeskFilterPanel()
+const anchor = ref<HTMLElement | null>(null)
+const floating = ref<HTMLElement | null>(null)
+const { panel, closePanel, open, box } = useFloatingFilterPanel(anchor, floating, () => panel.value === 'region' || props.categoryEnabled)
 
-onMounted(() => { closePanel(); if (props.showCounts && !props.counter) void ensurePolicyRegionCounts() })
-onBeforeUnmount(closePanel)
+onMounted(() => { if (props.showCounts && !props.counter) void ensurePolicyRegionCounts() })
+
+const boxStyle = computed(() => (box.value ? { top: `${box.value.top}px`, left: `${box.value.left}px`, width: `${box.value.width}px`, maxHeight: `${box.value.maxHeight}px` } : undefined))
+const title = computed(() => `選擇${panel.value === 'region' ? '地區' : props.categoryLabel}`)
 
 const fmt = (n: number) => n.toLocaleString('en-US')
 const cell = (on: boolean) => ['p-4 border rounded-2xl text-left transition-all', on ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/30' : 'bg-slate-50 border-slate-100 hover:border-blue-200 hover:bg-white']
@@ -66,30 +72,29 @@ function pickCategory(c: string) { emit('update:category', c); closePanel() }
 </script>
 
 <template>
-  <div v-if="panel === 'region' || (panel === 'category' && categoryEnabled)" class="hidden md:block mb-8 bg-white p-6 rounded-[32px] border border-slate-200 shadow-xl" data-testid="region-category-picker">
-    <template v-if="panel === 'region'">
-      <div class="flex items-center justify-between mb-4">
-        <h4 class="text-sm font-black text-navy-900">選擇地區 <span class="font-bold text-slate-400">（{{ regionCells.length }}）</span></h4>
+  <div ref="anchor" class="hidden md:block" aria-hidden="true" data-testid="region-category-anchor"></div>
+  <Teleport v-if="open && box" to="body">
+    <div ref="floating" class="fixed z-40 hidden md:flex flex-col overflow-hidden bg-white rounded-[32px] border border-slate-200 shadow-2xl" :style="boxStyle" role="dialog" :aria-label="title" data-testid="region-category-picker">
+      <div class="flex shrink-0 items-center justify-between px-6 pt-6 pb-3">
+        <h4 v-if="panel === 'region'" class="text-sm font-black text-navy-900">{{ title }} <span class="font-bold text-slate-400">（{{ regionCells.length }}）</span></h4>
+        <h4 v-else class="text-sm font-black text-navy-900">{{ title }} <span v-if="scopeTotal !== null" class="font-bold text-slate-400">· {{ scopeLabel }} {{ fmt(scopeTotal) }} {{ suffix }}</span></h4>
         <button type="button" class="text-xs font-bold text-slate-400 hover:text-slate-600 flex items-center gap-1" @click="closePanel()">收起<X :size="14" /></button>
       </div>
-      <div class="grid grid-cols-4 gap-3" role="group" aria-label="選擇地區">
-        <button v-for="c in regionCells" :key="c.value" type="button" :class="cell(globalRegion === c.value)" :aria-pressed="globalRegion === c.value" :data-testid="`region-cell-${c.value}`" @click="pickRegion(c.value)">
-          <p :class="nameClass(globalRegion === c.value)">{{ c.label }}</p>
-          <p v-if="c.count !== null" :class="subClass(globalRegion === c.value)">{{ unit }} {{ fmt(c.count) }} {{ suffix }}</p>
-        </button>
+      <!-- 超過可視高度時只有格子區自己捲，標題與「收起」留在上面 -->
+      <div class="min-h-0 overflow-y-auto overscroll-contain px-6 pt-1 pb-6" data-testid="region-category-scroll">
+        <div v-if="panel === 'region'" class="grid grid-cols-4 gap-3" role="group" aria-label="選擇地區">
+          <button v-for="c in regionCells" :key="c.value" type="button" :class="cell(globalRegion === c.value)" :aria-pressed="globalRegion === c.value" :data-testid="`region-cell-${c.value}`" @click="pickRegion(c.value)">
+            <p :class="nameClass(globalRegion === c.value)">{{ c.label }}</p>
+            <p v-if="c.count !== null" :class="subClass(globalRegion === c.value)">{{ unit }} {{ fmt(c.count) }} {{ suffix }}</p>
+          </button>
+        </div>
+        <div v-else class="grid grid-cols-4 gap-3" role="group" :aria-label="title">
+          <button v-for="c in categoryCells" :key="c.value" type="button" :class="cell(category === c.value)" :aria-pressed="category === c.value" :data-testid="`category-cell-${c.value}`" @click="pickCategory(c.value)">
+            <p :class="nameClass(category === c.value)">{{ c.label }}</p>
+            <p v-if="c.count !== null" :class="subClass(category === c.value)">{{ c.value === 'All' ? '共' : unit }} {{ fmt(c.count) }} {{ suffix }}</p>
+          </button>
+        </div>
       </div>
-    </template>
-    <template v-else>
-      <div class="flex items-center justify-between mb-4">
-        <h4 class="text-sm font-black text-navy-900">選擇{{ categoryLabel }} <span v-if="scopeTotal !== null" class="font-bold text-slate-400">· {{ scopeLabel }} {{ fmt(scopeTotal) }} {{ suffix }}</span></h4>
-        <button type="button" class="text-xs font-bold text-slate-400 hover:text-slate-600 flex items-center gap-1" @click="closePanel()">收起<X :size="14" /></button>
-      </div>
-      <div class="grid grid-cols-4 gap-3" role="group" :aria-label="`選擇${categoryLabel}`">
-        <button v-for="c in categoryCells" :key="c.value" type="button" :class="cell(category === c.value)" :aria-pressed="category === c.value" :data-testid="`category-cell-${c.value}`" @click="pickCategory(c.value)">
-          <p :class="nameClass(category === c.value)">{{ c.label }}</p>
-          <p v-if="c.count !== null" :class="subClass(category === c.value)">{{ c.value === 'All' ? '共' : unit }} {{ fmt(c.count) }} {{ suffix }}</p>
-        </button>
-      </div>
-    </template>
-  </div>
+    </div>
+  </Teleport>
 </template>
