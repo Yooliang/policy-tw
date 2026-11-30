@@ -23,12 +23,14 @@
  * 永遠沒有自己的紀錄。所以寧可漏，不可錯。
  */
 
+import { officialSiteKey } from "./official-website.ts";
+
 type Obj = Record<string, unknown>;
 
 /** 只有這些型別會被判為「同一個宣稱」；其餘一律各自成案 */
 // 2026-09-21 加 task_suggestion：同一筆政見的同一種缺陷，三個代理各提一次（陳素月 9b990687：efc818ad／cca5a5de／c6140cc3），
 // 三筆額度、三份 0 分的提議、互相稀釋投票池。接進這裡之後，第二個人提的自動變成第一筆的同意票。
-export const DUPLICATE_ELIGIBLE_TYPES = ["candidacy", "correction", "removal", "policy_progress", "no_change", "merge_politician", "task_suggestion"] as const;
+export const DUPLICATE_ELIGIBLE_TYPES = ["candidacy", "correction", "removal", "policy_progress", "no_change", "merge_politician", "task_suggestion", "official_website"] as const;
 
 /** 宣稱指向的對象：查資料庫時用這個欄位過濾（payload->>field） */
 const TARGET_FIELD: Record<string, string> = {
@@ -38,6 +40,7 @@ const TARGET_FIELD: Record<string, string> = {
   policy_progress: "policy_id",
   no_change: "task_id",
   merge_politician: "keep_id",
+  official_website: "politician_id",
   // task_suggestion 的對象可能是政見或人物，兩個欄位擇一（claimTarget 裡處理）
   task_suggestion: "target_policy_id",
 };
@@ -101,6 +104,9 @@ export function claimKey(contributionType: string, payload: unknown): string | n
     case "correction":
       // 同一列、同一組「欄位→新值」＝同一個宣稱（理由寫得不一樣不影響）
       return `${head}|${norm(p.target_table)}|${correctionChanges(p)}`;
+    case "official_website":
+      // 同一位、同一個網址（忽略 http／https、www、尾端斜線）＝同一個宣稱；不同網址各自成案
+      return `${head}|${officialSiteKey(p.url)}`;
     case "removal":
       // 「這筆該移除」就是同一個主張，理由各寫各的
       return head;

@@ -99,6 +99,7 @@ const TYPE_OPTIONS_RAW: Array<{ key: string; label: string }> = [
   { key: 'lineage_stance', label: '脈絡立場' },
   { key: 'lineage_event', label: '脈絡事件' },
   { key: 'party_info', label: '政黨資訊' },
+  { key: 'official_website', label: '當選者官網' },
   { key: 'adjudication', label: '強模型裁決' },
 ]
 // 排序（小良哥 #747）：四個字的標籤排前面、其餘（三字或五字以上）排後面，同長度內維持上面的原順序；「全部型別」永遠第一。

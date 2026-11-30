@@ -75,7 +75,7 @@ Deno.test("A2 臂名清單＝前一版最後多三個流量臂名，是最後一
   const want = mutate(prev, "    'regional_stats_missing'\n  ]", "    'regional_stats_missing',\n" + TRAFFIC_ARMS.map((a) => `    '${a}'`).join(",\n") + "\n  ]");
   assertEquals(fnText(MIG_SQL, "activity_arm_names"), want);
   const d = await definers("CREATE OR REPLACE FUNCTION activity_arm_names(");
-  assertEquals(d.slice(d.indexOf(MIG) - 1), [PREV_NAMES_MIG, MIG, "20261102010000_issue_subtopics.sql" /* 議題細項，加一個臂名 */, "20261105200000_lineage_status.sql" /* 脈絡現況：總表只多一行 UNION、臂名多一個，守門在 lineage-status.test.ts */, "20261120170000_lineage_arms_start_date.sql" /* 脈絡二期 2b：總表與臂名多立場、事件兩臂，守門在 lineage-arms-start-date.test.ts */, "20261130215000_progress_year_arm.sql" /* 查做了沒臂：臂名多一個，守門在 progress-year-arm.test.ts */]);
+  assertEquals(d.slice(d.indexOf(MIG) - 1), [PREV_NAMES_MIG, MIG, "20261102010000_issue_subtopics.sql" /* 議題細項，加一個臂名 */, "20261105200000_lineage_status.sql" /* 脈絡現況：總表只多一行 UNION、臂名多一個，守門在 lineage-status.test.ts */, "20261120170000_lineage_arms_start_date.sql" /* 脈絡二期 2b：總表與臂名多立場、事件兩臂，守門在 lineage-arms-start-date.test.ts */, "20261130215000_progress_year_arm.sql" /* 查做了沒臂：臂名多一個，守門在 progress-year-arm.test.ts */, "20261201030000_official_websites_arm.sql" /* 當選者官網臂：臂名多一個，守門在 official-websites-arm.test.ts */]);
 });
 
 Deno.test("A3 總表不再讀 requires_traffic；流量條件只看臂名", () => {

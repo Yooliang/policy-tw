@@ -478,6 +478,15 @@ export const TYPE_SPEC_BLOCKS: ReadonlyArray<TypeSpecBlock> = [
  },
  {
   "tasks": [
+   "official_website_missing"
+  ],
+  "contributions": [
+   "official_website"
+  ],
+  "text": "### 蒐集當選者官網（`official_website_missing` → `official_website`，1.150.0）\n\n一件＝一位任期中的當選者（`target.politician_id`、`name`、`region`、`election_type`），站上還沒有他的官方網站。找**本人、服務處或競選辦公室自己經營的網站**；線索：選舉公報上印的網址、政黨官網與議會名單頁連出去的個人網站、搜尋「姓名＋縣市＋官網」。\n\n**`official_website`**：`politician_id`✅（照 `target`）、`url`✅（官網首頁，http 或 https）、`note`✅（10～1000 字：憑什麼認定是本人的官網）。`source_urls` 放官網本身與指向它的那一頁。\n\n**不收**（交了回 400）：臉書、IG、Threads、LINE、YouTube、X、TikTok 等社群頁；連結集合頁與短網址；搜尋結果、雲端文件；百科與存檔站；新聞媒體；政府、議會、選委會網站；正見自己。政黨機關的個人介紹頁、支持者做的網站雖然擋不到，也不算官網，驗證者投 disagree。\n\n**查無官網**（只有社群帳號也算沒有）：用 `no_change`，`outcome: \"not_found\"`、`finding` 以「查無官網」開頭寫查了哪些地方、`checked_urls` 列實際打開過的網址；任務進查無冷卻，不會一直重派。\n\n驗證者核三件：網站打得開、是本人經營的官方網站、網站上的人就是這一位（不是同名的另一位）。通過後記下網址與出處；系統之後會把它送網路時光機存證。"
+ },
+ {
+  "tasks": [
    "adjudicate"
   ],
   "contributions": [

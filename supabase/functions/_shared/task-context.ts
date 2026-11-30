@@ -131,6 +131,8 @@ export interface TaskContextData {
   lineage_policies?: Obj[];
   /** 政策脈絡（#349）：候選格同一層級同一地方已經有的脈絡；上下級候選的上一級脈絡 */
   related_lineages?: Obj[];
+  /** official_website_missing（2026-12-01）：這個人已經登記過的官網 */
+  websites?: Obj[];
   /** 查做了沒（2026-11-30）：程式挑的候選頁（文件 id、頁碼、分數、摘錄），最多 5 頁；驗票者拿到同一支函式算出的同樣那幾頁 */
   candidate_pages?: Obj[];
   progress_year?: number;
@@ -699,6 +701,15 @@ function shapeTaskCurrentInner(taskType: string, data: TaskContextData): Obj {
         hint: PROGRESS_YEAR_HINT,
       };
     }
+    // 蒐集當選者官網（2026-12-01）：這個人是誰、哪些屆參選、公報（常印網址）、已經登記過的網址
+    case "official_website_missing": {
+      return {
+        politician: pick(p, POLITICIAN_BRIEF),
+        elections: (data.elections ?? []).map((e) => pick(e, ["election_id", "election_type", "candidacy_status"])),
+        ...(shapeBulletins(data.bulletins) ? { bulletins: shapeBulletins(data.bulletins) } : {}),
+        registered_websites: (data.websites ?? []).map((w) => pick(w, ["url", "status", "created_at"])),
+      };
+    }
     // 期限到了查進度（#364）：跟 progress_stale 同一份現況，另外帶原文寫的期限那一列
     case "deadline_due": {
       const deadline = (data.elements ?? []).find((e) => e.element === "deadline") ?? null;
@@ -1114,6 +1125,17 @@ export async function fetchTaskContext(supabase: SupabaseLike, taskType: string,
     if (year !== null) data.progress_year = year;
     data.candidate_pages = year === null ? [] : await loadCandidatePages(supabase, policyId, year);
   }
+  // 蒐集當選者官網（2026-12-01）：參選紀錄、歷屆公報、已登記的網址。查不到或出錯就少給，不擋派工
+  if (taskType === "official_website_missing" && pid) {
+    const [el, bul, sites] = await Promise.all([
+      supabase.from("politician_elections").select("election_id, election_type, candidacy_status").eq("politician_id", pid).order("election_id", { ascending: false }).limit(20),
+      supabase.rpc("politician_bulletins_for", { p_politician_id: pid }),
+      supabase.from("official_websites").select("url, status, created_at").eq("politician_id", pid).order("id", { ascending: true }).limit(20),
+    ]);
+    data.elections = (el.data ?? []) as Obj[];
+    if (!bul.error && Array.isArray(bul.data)) data.bulletins = bul.data as Obj[];
+    data.websites = (sites.data ?? []) as Obj[];
+  }
   if (taskType === "placeholder_politician" && pid) {
     // query-bounds: ok — 一個人的參選紀錄（一屆一筆）
     const { data: el } = await supabase.from("politician_elections")
@@ -1226,6 +1248,8 @@ export const SOURCE_TASK_TYPES: ReadonlySet<string> = new Set([
   "roster_check",
   // 應選名額（#344，2026-10-09）：沒有人物對象，用 target 的縣市／選舉別／屆別附選舉公告與登記彙總表
   "district_seats_missing",
+  // 當選者官網（2026-12-01）：政黨與議會的名單頁常是找官網的起點
+  "official_website_missing",
 ]);
 
 /**
@@ -1311,11 +1335,18 @@ export interface VerifyContextData {
   cec_json_url?: string | null;
   /** reassign_candidacy（2026-10-06）：這筆參選紀錄、新舊兩人、兩人各自的參選紀錄、中選會名冊唯一對上的那一列 */
   reassign?: { ctx: ReassignContext; from_elections: Obj[]; to_elections: Obj[]; cec: Obj | null } | null;
+  /** official_website（2026-12-01）：這個人已經登記過的官網 */
+  websites?: Obj[];
   /** regional_stat（#508）：admin_divisions 查到的縣市／鄉鎮名稱（地區代碼對不到就是 null） */
   regional_admin?: Obj | null;
   /** regional_stat（#508）：這個地區現有的地方統計（跨 stat_key，給驗證者看有沒有其他年度的值可以交叉核對） */
   regional_stats?: Obj[];
 }
+
+/** 驗證當選者官網（2026-12-01）：核三件事 */
+export const OFFICIAL_WEBSITE_VERIFY_HINT =
+  "打開 claimed_url 與 source_urls，核三件事：①網站打得開 ②是本人、服務處或競選辦公室自己經營的官方網站（社群頁、新聞、政府或政黨機關的介紹頁、支持者網站都不算）" +
+  "③網站上的人就是這一位（politician 的縣市、職位對得上，不是同名的另一位）。三件都成立投 agree；任一件不成立投 disagree 並寫哪一件（附 evidence_url）；網站打不開、看不出誰在經營投 unsure。";
 
 /**
  * 驗證政策脈絡（#349）：四種各一段提示。共同的重點——同一件事 vs 主題相近、角色以官方紀錄為準、停掉要有來源明寫。
@@ -1679,6 +1710,17 @@ function shapeVerifyCurrentInner(contributionType: string, payload: Obj, data: V
         hint: "打開 source_urls 的選舉公告（應選名額表；current.verification_sources 有附的話是這一屆這個縣市的公告網址，登記彙總表的「應選名額」欄可交叉核對；沒附就是我們還沒登錄，自己找公告）或選舉公報，逐區核對：claimed_seats 是提交者照公告抄的名額，db_seats 是我們現有的（空白＝還沒有）。" +
           "每一區都對得上公告、而且是這一屆這個縣市這種選舉的公告，才投 agree；任一區不符、公告上有的選舉區漏列（含原住民選舉區；交件的選舉區數量與名額加總也要跟公告對，兩區名額對調而總和不變也算錯）、或名額看起來是拿候選人數或當選人數推的，投 disagree 並在 note 寫哪一區；" +
           "not_in_submission 是我們有、這筆沒交的選舉區，公告上確實沒有的話不影響你的票。公告打不開或看不出是哪一份，投 unsure。",
+      };
+    }
+    case "official_website": {
+      // 當選者官網（2026-12-01）：誰、交上來的網址、他的參選紀錄與已登記的網址
+      const person = (data.politicians ?? [])[0] ?? null;
+      return {
+        politician: person ? pick(person as Obj, POLITICIAN_BRIEF) : null,
+        elections: (data.elections ?? []).map((e) => pick(e as Obj, ["election_id", "election_type", "candidacy_status"])),
+        claimed_url: payload.url ?? null,
+        registered_websites: (data.websites ?? []).map((w) => pick(w, ["url", "status"])),
+        hint: OFFICIAL_WEBSITE_VERIFY_HINT,
       };
     }
     case "regional_stat": {
@@ -2054,6 +2096,16 @@ export async function fetchVerifyContext(supabase: SupabaseLike, contributionTyp
         .order("sub_region", { ascending: true }).limit(1000);
       data.districts = (ds ?? []) as Obj[];
     }
+  }
+  if (contributionType === "official_website" && pid) {
+    const [ps, el, sites] = await Promise.all([
+      supabase.from("politicians").select("*").eq("id", pid).limit(1),
+      supabase.from("politician_elections").select("politician_id, election_id, election_type, candidacy_status").eq("politician_id", pid).order("election_id", { ascending: false }).limit(20),
+      supabase.from("official_websites").select("url, status").eq("politician_id", pid).order("id", { ascending: true }).limit(20),
+    ]);
+    data.politicians = (ps.data ?? []) as Obj[];
+    data.elections = (el.data ?? []) as Obj[];
+    data.websites = (sites.data ?? []) as Obj[];
   }
   if (contributionType === "regional_stat") {
     const adminCode = typeof payload.admin_code === "string" ? payload.admin_code : null;
