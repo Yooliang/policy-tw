@@ -36,7 +36,7 @@ import { electionRecordFor } from '../lib/election-peers'
 import { candidacyCrumbs, pkLinkFor } from '../lib/election-breadcrumbs'
 import { officeTitles } from '../lib/politician-office'
 import { electionOutcome } from '../lib/candidate-status'
-import { canCheckFulfillment } from '../lib/fulfillment-gate'
+import { canCheckFulfillmentOfPolicy } from '../lib/fulfillment-gate'
 import type { Policy as PolicyT } from '../types'
 import { isElectionVoted, isPostElectionStage, stageBadgeLabel, stageOfPolicy, stageWord } from '../lib/policy-stage'
 import PolicyElements from '../components/PolicyElements.vue'
@@ -230,15 +230,7 @@ const canVerify = computed(() => {
   if (campaignResult.value === 'not_elected') return false
   if (!isCampaign.value) return true
   // 競選承諾要等本人當選、任期開始才查得到兌現；就任前不給按鈕（2026-11-30）。規則與測試在 lib/fulfillment-gate.ts
-  const eid = policy.value?.electionId
-  const rec = politician.value?.elections?.find((e) => e.electionId === eid)
-  return canCheckFulfillment({
-    isCampaign: true,
-    electionDate: policyElection.value?.electionDate ?? rec?.electionDate,
-    electionType: rec?.electionType ?? rec?.position,
-    candidacyStatus: rec?.candidacyStatus,
-    hasCurrentOfficeForElection: !!politician.value?.offices?.some((o) => o.electionId === eid),
-  })
+  return canCheckFulfillmentOfPolicy(policy.value!, politician.value, policyElection.value?.electionDate, true)
 })
 const verifyLabel = computed(() => (isCampaign.value ? '查兌現情形' : '查進度'))
 /** 不能查證時，畫面上要講得出原因（而且是使用者能據以行動的那句） */

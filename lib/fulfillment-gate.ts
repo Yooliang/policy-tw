@@ -1,3 +1,4 @@
+import type { Policy, Politician } from '../types.ts'
 import { isElectionVoted, taipeiToday } from './policy-stage.ts'
 
 /**
@@ -35,4 +36,25 @@ export function canCheckFulfillment(input: FulfillmentGateInput, today: string =
   if (!isElectionVoted(input.electionDate, today)) return false
   const start = termStartOf(input.electionDate, input.electionType)
   return start !== null && start <= today
+}
+
+/**
+ * 政見頁與深度分析頁共用：從政見、人物、選舉日組出判斷輸入。人物還沒載入＝沒有參選紀錄，自然判不顯示。
+ */
+export function canCheckFulfillmentOfPolicy(
+  policy: Pick<Policy, 'electionId'> & { status: unknown },
+  politician: Pick<Politician, 'elections' | 'offices'> | null | undefined,
+  electionDate: string | null | undefined,
+  isCampaign: boolean,
+  today?: string,
+): boolean {
+  const eid = policy.electionId
+  const rec = politician?.elections?.find((e) => e.electionId === eid)
+  return canCheckFulfillment({
+    isCampaign,
+    electionDate: electionDate ?? rec?.electionDate,
+    electionType: rec?.electionType ?? rec?.position,
+    candidacyStatus: rec?.candidacyStatus,
+    hasCurrentOfficeForElection: !!politician?.offices?.some((o) => o.electionId === eid),
+  }, today)
 }

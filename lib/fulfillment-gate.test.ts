@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1'
-import { canCheckFulfillment, termStartOf } from './fulfillment-gate.ts'
+import { canCheckFulfillment, canCheckFulfillmentOfPolicy, termStartOf } from './fulfillment-gate.ts'
 
 const local2026 = { isCampaign: true, electionDate: '2026-11-28', electionType: '鄉鎮市長', candidacyStatus: 'elected' }
 
@@ -35,4 +35,14 @@ Deno.test('立委與總統的就任日不同', () => {
 
 Deno.test('任期表已有該屆現任列：可查', () => {
   assertEquals(canCheckFulfillment({ isCampaign: true, hasCurrentOfficeForElection: true }, '2026-12-25'), true)
+})
+
+Deno.test('政見＋人物組合：人物未載入不顯示，已當選且就任才顯示', () => {
+  const pol = { status: 'Campaign Pledge', electionId: 2026 }
+  const rec = { electionId: 2026, position: '鄉鎮市長', electionType: '鄉鎮市長', region: '湖西鄉', candidacyStatus: 'elected' }
+  // deno-lint-ignore no-explicit-any
+  const person = (r: any) => ({ elections: [r], offices: [] }) as any
+  assertEquals(canCheckFulfillmentOfPolicy(pol, null, '2026-11-28', true, '2027-01-01'), false)
+  assertEquals(canCheckFulfillmentOfPolicy(pol, person(rec), '2026-11-28', true, '2026-12-01'), false)
+  assertEquals(canCheckFulfillmentOfPolicy(pol, person(rec), '2026-11-28', true, '2026-12-25'), true)
 })

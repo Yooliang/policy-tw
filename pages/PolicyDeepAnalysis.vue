@@ -25,6 +25,7 @@ import { policyYear } from '../lib/policy-date'
 import { lineageChain } from '../lib/policy-chain'
 import { officeTitles } from '../lib/politician-office'
 import { stageOfPolicy, stageWord } from '../lib/policy-stage'
+import { canCheckFulfillmentOfPolicy } from '../lib/fulfillment-gate'
 
 const route = useRoute()
 const router = useRouter()
@@ -79,6 +80,13 @@ const selectedPolicy = computed(() => policies.value.find(p => String(p.id) === 
 // 同一條政策脈絡裡的政見，照提出時間排（#349 第二階段 A；原本沿 related_policies 互指走訪接力鏈，那張表線上 0 列、不再讀）
 const lineageChainPolicies = computed(() => lineageChain(selectedPolicy.value, policies.value))
 
+// 競選承諾要等本人當選且任期開始才給「查兌現情形」（lib/fulfillment-gate.ts）；人物資料沒到前不顯示
+const canVerify = computed(() => {
+  const p = selectedPolicy.value
+  if (!p) return false
+  if (p.status !== PolicyStatus.CAMPAIGN) return true
+  return canCheckFulfillmentOfPolicy(p, politician.value, elections.value.find((e) => e.id === p.electionId)?.electionDate, true)
+})
 const politician = computed(() => selectedPolicy.value ? politicians.value.find(c => String(c.id) === String(selectedPolicy.value!.politicianId)) : null)
 // 這一條現在叫「承諾」還是「政見」（lib/policy-stage.ts，#672）
 const word = computed(() => selectedPolicy.value ? stageWord(stageOfPolicy(selectedPolicy.value, politician.value, (id) => elections.value.find((e) => e.id === id)?.electionDate)) : '政見')
@@ -183,7 +191,7 @@ watch(policyId, (id) => { if (id) loadPolicyContext(String(id)) }, { immediate: 
             <ChevronLeft :size="HERO_ICON_SIZE" class="group-hover:-translate-x-1 transition-transform" />
           </button>
           <HeroAction data-testid="hero-policy-source" :to="`/policy/${selectedPolicy.id}`"><FileText :size="16" /> {{ word }}原文</HeroAction>
-          <HeroAction data-testid="hero-progress" @click="progressRequest.send({ kind: 'progress', policy_id: selectedPolicy.id })">
+          <HeroAction v-if="canVerify" data-testid="hero-progress" @click="progressRequest.send({ kind: 'progress', policy_id: selectedPolicy.id })">
             <Loader2 v-if="progressRequest.loading.value" :size="16" class="animate-spin" />
             <CheckCircle v-else-if="progressRequest.done.value" :size="16" />
             <XCircle v-else-if="progressRequest.error.value" :size="16" />
