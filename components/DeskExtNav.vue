@@ -165,11 +165,11 @@ const itemClass = (on: boolean, dim = false) => [dim ? 'opacity-50' : '', 'block
       <section v-for="g in groups" :key="g.key" :data-testid="`desk-group-${g.key}`">
         <h3 class="mb-1.5 px-3 text-xs font-bold text-slate-400">{{ g.title }}</h3>
         <div v-if="g.key === 'filter'" class="space-y-0.5">
-          <button type="button" :class="filterRowClass(filterPanel === 'region')" :aria-expanded="filterPanel === 'region'" data-testid="desk-filter-region" @click="onFilterRow('region')">
+          <button type="button" :class="filterRowClass(filterPanel === 'region')" :aria-expanded="filterPanel === 'region'" data-filter-trigger data-testid="desk-filter-region" @click="onFilterRow('region')">
             <span>地區</span>
             <span :class="['flex items-center gap-1 text-xs font-bold', globalRegion !== 'All' ? 'text-blue-600' : 'text-slate-400']">{{ regionLabel }}<ChevronRight :size="14" :class="filterPanel === 'region' ? 'rotate-90' : ''" /></span>
           </button>
-          <button v-if="hasCategoryFilter" type="button" :class="filterRowClass(filterPanel === 'category')" :aria-expanded="filterPanel === 'category'" data-testid="desk-filter-category" @click="onFilterRow('category')">
+          <button v-if="hasCategoryFilter" type="button" :class="filterRowClass(filterPanel === 'category')" :aria-expanded="filterPanel === 'category'" data-filter-trigger data-testid="desk-filter-category" @click="onFilterRow('category')">
             <span>{{ categoryRowName }}</span>
             <span :class="['flex min-w-0 items-center gap-1 text-xs font-bold', categoryLabel !== '全部' ? 'text-blue-600' : 'text-slate-400']"><span class="truncate">{{ categoryLabel }}</span><ChevronRight :size="14" class="shrink-0" :class="filterPanel === 'category' ? 'rotate-90' : ''" /></span>
           </button>
