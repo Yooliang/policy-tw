@@ -33,6 +33,7 @@ import { REASSIGN_MODEL_PREFIX } from "../_shared/reassign-candidacy.ts";
 import { CAND_NO_DUP_MODEL_PREFIX, candNoCheckForVerify } from "../_shared/cand-no-check.ts";
 import { fetchDisputeContext } from "../_shared/dispute-verify.ts";
 import { BUNDLE_HOW_TO, loadBundleItem } from "../_shared/bundle-verify.ts";
+import { GROUP_HOW_TO, loadVerifyGroup, registerGroupDispatch, skipGroupSiblings } from "../_shared/verify-group.ts";
 import { minutesUntilReset, QUOTA_WINDOW_NOTE, quotaWindowEnd, quotaWindowFields, quotaWindowStart, taipeiClock } from "../_shared/quota-window.ts";
 import { parseBreakerState, pausedFields, redispatchCooldownFields } from "../_shared/agent-breaker.ts";
 import { createSecretWarner, dispatchTokenSecretFrom, issueDispatchToken, logDispatchBinding } from "../_shared/dispatch-token.ts";
@@ -136,6 +137,19 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
         // 自動缺口與手動任務（task_id＝任務 uuid）都是佇列上的列，跳過一樣回到隊尾
         await supabase.rpc("task_dispatched", { p_task_id: skipTaskId });
       } catch (e) { console.error("skip push-back:", e instanceof Error ? e.message : String(e)); }
+      // 組票（1.145.0）：skip=verify:<組內任一條> 放掉整組，其餘條目一併記 skip 並回隊尾（只在 skip 時多幾次呼叫）
+      if (skipTaskId.startsWith("verify:")) {
+        try {
+          const siblings = await skipGroupSiblings(supabase, skipTaskId.slice("verify:".length), { agent_name: agentName, actor_id: actor.actor_id });
+          if (siblings.length > 0) {
+            await supabase.from("contribution_task_skips").upsert(
+              siblings.map((id) => ({ task_id: `verify:${id}`, ip_hash: ipHash, agent_name: agentName, skipped_at: new Date().toISOString() })),
+              { onConflict: "task_id,ip_hash" },
+            );
+            await Promise.all(siblings.map((id) => supabase.rpc("task_dispatched", { p_task_id: `verify:${id}` })));
+          }
+        } catch (e) { console.error("skip group release:", e instanceof Error ? e.message : String(e)); }
+      }
     }
 
     // 待驗證池：在 SQL 裡就排掉這台機器提交的、投過的、已達門檻的，撈出來的就是真的能投的最早 N 筆。
@@ -438,6 +452,11 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
       const dispute = await fetchDisputeContext(supabase, pick.id);
       // 一人一包（1.131.0）：載體附整包條目（item.bundle）；舊代理拿到同一個 item、只是多一個欄位
       const bundleView = await loadBundleItem(supabase, pick.id);
+      // 同公報組票（1.145.0）：不是一人一包、不是爭點票時，把同人同公報同代理還在排隊的單條政見併進這張票；一次租整組（派工紀錄一併寫入）
+      const groupLoaded = !bundleView && !dispute
+        ? await loadVerifyGroup(supabase, pick as never, { agent_name: agentName, actor_id: actor.actor_id })
+        : null;
+      if (groupLoaded) await registerGroupDispatch(supabase, groupLoaded.members.map((m) => m.id), { ipHash, agentName });
       // #7（2026-09-21）：既有票一併送去（去識別在 shapeVotes 做）。query-bounds: ok — 一筆貢獻的票是個位數
       const { data: priorVotes } = await supabase.from("contribution_votes")
         .select("verdict, weight, note, evidence_url, created_at").eq("contribution_id", pick.id).order("created_at", { ascending: true }).limit(50);
@@ -566,6 +585,7 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
           // 爭點驗證：只有超過線的才有這個欄位（votes、prior 每一票的 verdict／agent／note／evidence_url／at、instruction）
           ...(dispute ? { dispute } : {}),
           ...(bundleView ? { bundle: bundleView } : {}),
+          ...(groupLoaded ? { bundle_group: groupLoaded.view } : {}),
           // 疑似口號、行程、個人表態：先問「這是不是政見」，不要因為來源真的這樣寫就投同意
           ...(pick.contribution_type === "policy"
             ? (() => {
@@ -578,6 +598,7 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
         // （selkie 2026-09-21）。共同的那一段（怎麼送票）不分型別。
         how_to: (dispute ? `${dispute.instruction}（前面每一票在 item.dispute.prior。）` : "") +
           (bundleView ? `${BUNDLE_HOW_TO} ` : "") +
+          (groupLoaded ? `${GROUP_HOW_TO} ` : "") +
           // 公報來源的政見（2026-11-11）：不找第二來源
           (bulletinSourceUrl(pick.contribution_type, pick.source_urls ?? []) ? `${BULLETIN_POLICY_VERIFY_NOTE}（公報網址：${bulletinSourceUrl(pick.contribution_type, pick.source_urls ?? [])}，混合來源時打開這一條）。` : "") + (pick.contribution_type === "policy"
           ? "新增政見（contribution_type=policy）先問一句『這是不是政見』——政見是當選後要做的具體事情，標語、團隊組成、行程、個人表態不是，那種投 disagree。**例外：payload.pledge_kind＝principle（原則宣示）的，是選舉公報政見欄上的口號、原則、態度表述——只要公報上確實印著這段話就投 agree，不因為「沒有具體做法」投 disagree。**"

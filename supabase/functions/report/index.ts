@@ -4,6 +4,7 @@ import { PROTOCOL_URL } from "../_shared/protocol.ts";
 import { strongKeyFromRequest } from "../_shared/strong-lane.ts";
 import { handleContribute, ipHashOf, legacyIpHashOf } from "../_shared/contribute-handler.ts";
 import { handleVerify } from "../_shared/verify-handler.ts";
+import { handleVerifyGroup } from "../_shared/verify-group.ts";
 import { handleWithdraw } from "../_shared/withdraw-handler.ts";
 import { dispatchTokenSecretFrom } from "../_shared/dispatch-token.ts";
 
@@ -42,7 +43,10 @@ Deno.serve(async (req) => {
 
     if (kind === "verify") {
       const dispatchSecret = dispatchTokenSecretFrom((k) => Deno.env.get(k));
-      const result = await handleVerify(supabase, body, ipHash, undefined, "report", fetch, legacyIpHash, dispatchSecret);
+      // 同公報組回報（1.145.0）：帶 votes 陣列＝一次回報整組；沒帶 votes 與原本單筆完全相同
+      const result = Array.isArray((body as Record<string, unknown>).votes)
+        ? await handleVerifyGroup(supabase, body as Record<string, unknown>, ipHash, handleVerify as never, "report", fetch, legacyIpHash, dispatchSecret)
+        : await handleVerify(supabase, body, ipHash, undefined, "report", fetch, legacyIpHash, dispatchSecret);
       return json({ kind, ...result.body }, result.status);
     }
     if (kind === "contribute") {
