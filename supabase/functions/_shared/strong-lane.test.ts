@@ -258,3 +258,14 @@ Deno.test("D4 協議文件不外露鑰匙細節、指示在認領簡報、版號
   const v = /PROTOCOL_VERSION = "(\d+\.\d+\.\d+)"/.exec(proto)![1];
   assertStringIncludes(skill, `**版本**：${v}`);
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("C3b stale_dispute_days：調長就不開、調短才開", async () => {
+  const db = await sweepDb();
+  await add(db, "disputed", 1, 5);
+  const sweep = async () => (await db.query<{ n: number }>(`SELECT strong_lane_sweep() AS n`)).rows[0].n;
+  await db.exec("UPDATE strong_lane_settings SET stale_dispute_days = 10");
+  assertEquals(await sweep(), 0);
+  await db.exec("UPDATE strong_lane_settings SET stale_dispute_days = 3");
+  assertEquals(await sweep(), 1);
+});

@@ -62,6 +62,9 @@ function bearerOf(headers: Headers): string | null {
 function nonEmpty(v: unknown): v is string {
   return typeof v === "string" && v.trim().length > 0;
 }
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
 
 /**
  * 空字串正規化成 null（agy 審查第 3 點）：前端 `<input type="date">`／下拉選單留空常送出 ""，直接當參數傳給 SQL 函式會撞
@@ -116,9 +119,35 @@ export async function handleConsoleAdmin(req: Request, deps: ConsoleAdminDeps): 
   const electionIdOk = (v: unknown) => (site === "jp" ? nonEmpty(v) : typeof v === "number");
   const electionIdOrNull = (v: unknown) => (site === "jp" ? (nonEmpty(v) ? v.trim() : null) : typeof v === "number" ? v : null);
 
-  if (!nonEmpty(body.reason)) return json({ success: false, error: "reason 必填" }, 400);
+  // 讀設定頁（開關落地批 1）：白名單與現值，唯讀、不用理由；目前只有台灣站
+  if (action === "settings_list" || action === "setting_save") {
+    if (site !== "tw") return json({ success: false, error: "設定頁目前只支援台灣站" }, 400);
+  }
+  if (action !== "settings_list" && !nonEmpty(body.reason)) return json({ success: false, error: "reason 必填" }, 400);
 
   try {
+    if (action === "settings_list") {
+      const { data, error } = await deps.rpc("console_admin_settings", {});
+      if (error) throw error;
+      return json({ success: true, row: data });
+    }
+
+    if (action === "setting_save") {
+      // 白名單、型別、上下限都由 RPC 判（console_setting_spec 是唯一真相），這裡只擋形狀
+      if (!nonEmpty(body.group)) return json({ success: false, error: "group 必填" }, 400);
+      if (!isObject(body.values)) return json({ success: false, error: "values 必填（要改的欄位：值）" }, 400);
+      if (body.key !== undefined && body.key !== null && !isObject(body.key)) return json({ success: false, error: "key 要是物件" }, 400);
+      const { data, error } = await deps.rpc("console_admin_setting_save", {
+        p_group: body.group,
+        p_key: body.key ?? null,
+        p_values: body.values,
+        p_reason: body.reason,
+        p_set_by: agentEmail,
+      });
+      if (error) throw error;
+      return json({ success: true, row: data });
+    }
+
     if (action === "override_create") {
       if (!nonEmpty(body.activity)) return json({ success: false, error: "activity 必填" }, 400);
       if (!["open", "closed", "window"].includes(String(body.force))) return json({ success: false, error: "force 必須是 open／closed／window" }, 400);
@@ -202,7 +231,7 @@ export async function handleConsoleAdmin(req: Request, deps: ConsoleAdminDeps): 
       return json({ success: true, row: data });
     }
 
-    return json({ success: false, error: `不認得的 action：${String(action)}（要是 override_create／override_revoke／milestone_set／rule_save／quota_settings_save）` }, 400);
+    return json({ success: false, error: `不認得的 action：${String(action)}（要是 override_create／override_revoke／milestone_set／rule_save／quota_settings_save／settings_list／setting_save）` }, 400);
   } catch (e) {
     // RPC 的 RAISE EXCEPTION（reason 必填、找不到可撤銷的覆寫、kind 不合法）與 CHECK 違反都是使用者端的輸入問題，回 400；
     // 其他（連線失敗等）才是伺服器端的問題。supabase-js 把 RPC 的錯誤都包成同一種形狀，這裡沒辦法細分，一律 400

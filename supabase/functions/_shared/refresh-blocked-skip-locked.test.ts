@@ -206,3 +206,15 @@ Deno.test("D2 拿掉子查詢裡的條件，B2 的判斷會紅", () => {
   const s = squash((broken.match(BLOCK_RE) ?? [])[0]);
   assert(!s.includes("(d2.blocked, d2.cool_until, d2.cooling) IS DISTINCT FROM"));
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("C3 dispatch_horizon_seconds：看得比較遠，原本冷卻中的列變成可派", async () => {
+  const db = await buildDb();
+  await db.exec(fnText(MIG, "refresh_dispatch_blocked"));
+  await db.exec("INSERT INTO task_dispatches (task_id, priority_seconds) VALUES ('auto:later', -172800)"); // 排在兩天後
+  await db.exec("SELECT refresh_dispatch_blocked()");
+  assertEquals((await dispatch(db, "auto:later")).cooling, true);
+  await db.exec("UPDATE queue_settings SET dispatch_horizon_seconds = 604800");
+  await db.exec("SELECT refresh_dispatch_blocked()");
+  assertEquals((await dispatch(db, "auto:later")).cooling, false);
+});

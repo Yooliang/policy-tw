@@ -189,3 +189,14 @@ Deno.test("R2-4 還原驗證：把判準改壞（10 種），指定的情境必�
     for (const must of m.breaks) assert(red.includes(must), `還原驗證「${m.name}」：${must} 應該轉紅，實際轉紅的是 [${red.join(", ")}]`);
   }
 });
+
+// 開關落地批 1（20261201110000）：主控台可改的 recheck_days 與 enabled
+Deno.test("R2-9 recheck_days 拉長後 8 天前清查的不再派；enabled 關掉整個範圍不派", async () => {
+  assertEquals((await dispatched(db, BASE)).has("s08_old_report_no_gap"), true);
+  await db.exec("UPDATE roster_check_scope SET recheck_days = 30");
+  assertEquals((await dispatched(db, BASE)).has("s08_old_report_no_gap"), false);
+  await db.exec("UPDATE roster_check_scope SET enabled = false");
+  assertEquals([...await dispatched(db, BASE)], []);
+  await db.exec("UPDATE roster_check_scope SET enabled = true, recheck_days = 7");
+});
+
