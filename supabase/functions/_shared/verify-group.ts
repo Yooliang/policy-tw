@@ -280,6 +280,27 @@ export async function registerGroupDispatch(
   }
 }
 
+/** skip=verify:<組內任一條> 用：其餘條目一併記 skip 並回隊尾（只在 skip 時多幾次呼叫）。永遠不丟錯 */
+export async function releaseSkippedGroup(
+  supabase: SupabaseLike,
+  contributionId: string,
+  me: { agent_name: string; actor_id?: string | null },
+  ipHash: string,
+): Promise<void> {
+  try {
+    const siblings = await skipGroupSiblings(supabase, contributionId, me);
+    if (siblings.length === 0) return;
+    const now = new Date().toISOString();
+    await supabase.from("contribution_task_skips").upsert(
+      siblings.map((id) => ({ task_id: `verify:${id}`, ip_hash: ipHash, agent_name: me.agent_name, skipped_at: now })),
+      { onConflict: "task_id,ip_hash" },
+    );
+    await Promise.all(siblings.map((id) => supabase.rpc("task_dispatched", { p_task_id: `verify:${id}` })));
+  } catch (e) {
+    console.error("skip group release:", e instanceof Error ? e.message : String(e));
+  }
+}
+
 /** skip=verify:<id> 用：這一條所在的組裡，其餘條目的 id（不屬於可組的組就回空）。永遠不丟錯 */
 export async function skipGroupSiblings(
   supabase: SupabaseLike,

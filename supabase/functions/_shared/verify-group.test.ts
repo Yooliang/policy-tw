@@ -201,7 +201,7 @@ Deno.test("C5 groupVotesProblem 是純判斷：全對回 null", () => {
 // ---------- D ----------
 Deno.test("D1 接線：/next 派票時組票、skip 放整組；/report 有 votes 才走組回報；舊代理讀的 contribution_id 不動", async () => {
   const next = await Deno.readTextFile(new URL("../next/index.ts", import.meta.url));
-  assert(next.includes("loadVerifyGroup(") && next.includes("registerGroupDispatch(") && next.includes("skipGroupSiblings("));
+  assert(next.includes("loadVerifyGroup(") && next.includes("registerGroupDispatch(") && next.includes("releaseSkippedGroup("));
   assert(next.includes("bundle_group: groupLoaded.view"));
   assert(next.includes("contribution_id: pick.id,"), "舊代理讀的 item.contribution_id 要還在");
   assert(/!bundleView && !dispute/.test(next), "一人一包的票與爭點票不組");

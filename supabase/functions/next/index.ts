@@ -33,7 +33,7 @@ import { REASSIGN_MODEL_PREFIX } from "../_shared/reassign-candidacy.ts";
 import { CAND_NO_DUP_MODEL_PREFIX, candNoCheckForVerify } from "../_shared/cand-no-check.ts";
 import { fetchDisputeContext } from "../_shared/dispute-verify.ts";
 import { BUNDLE_HOW_TO, loadBundleItem } from "../_shared/bundle-verify.ts";
-import { GROUP_HOW_TO, loadVerifyGroup, registerGroupDispatch, skipGroupSiblings } from "../_shared/verify-group.ts";
+import { GROUP_HOW_TO, loadVerifyGroup, registerGroupDispatch, releaseSkippedGroup } from "../_shared/verify-group.ts";
 import { minutesUntilReset, QUOTA_WINDOW_NOTE, quotaWindowEnd, quotaWindowFields, quotaWindowStart, taipeiClock } from "../_shared/quota-window.ts";
 import { parseBreakerState, pausedFields, redispatchCooldownFields } from "../_shared/agent-breaker.ts";
 import { backpressureFields, parseBackpressureState } from "../_shared/dispatch-backpressure.ts";
@@ -140,16 +140,7 @@ async function handle(req: Request, mark: (name: string) => void): Promise<Respo
       } catch (e) { console.error("skip push-back:", e instanceof Error ? e.message : String(e)); }
       // 組票（1.145.0）：skip=verify:<組內任一條> 放掉整組，其餘條目一併記 skip 並回隊尾（只在 skip 時多幾次呼叫）
       if (skipTaskId.startsWith("verify:")) {
-        try {
-          const siblings = await skipGroupSiblings(supabase, skipTaskId.slice("verify:".length), { agent_name: agentName, actor_id: actor.actor_id });
-          if (siblings.length > 0) {
-            await supabase.from("contribution_task_skips").upsert(
-              siblings.map((id) => ({ task_id: `verify:${id}`, ip_hash: ipHash, agent_name: agentName, skipped_at: new Date().toISOString() })),
-              { onConflict: "task_id,ip_hash" },
-            );
-            await Promise.all(siblings.map((id) => supabase.rpc("task_dispatched", { p_task_id: `verify:${id}` })));
-          }
-        } catch (e) { console.error("skip group release:", e instanceof Error ? e.message : String(e)); }
+        await releaseSkippedGroup(supabase, skipTaskId.slice("verify:".length), { agent_name: agentName, actor_id: actor.actor_id }, ipHash);
       }
     }
 
