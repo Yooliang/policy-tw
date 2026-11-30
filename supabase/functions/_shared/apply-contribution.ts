@@ -9,6 +9,7 @@
  * 每個 UPDATE／INSERT 都寫 edit_history（revert 用）；每一步檢查 error。
  */
 
+import { type CooldownConfig, loadCooldownConfig } from "./cooldown-config.ts";
 import { CORRECTION_FIELDS, type ContributionType, isTaskIdShape, isRegionalStatAdminCode, REGIONAL_STAT_KEYS, REGIONAL_STAT_LABEL, REGIONAL_STAT_UNIT, type RegionalStatKey } from "./contribution-schema.ts";
 import { ensurePolitician, upsertParticipation } from "./candidate-import.ts";
 import { identityFieldsOf } from "./identity-candidate.ts";
@@ -2535,9 +2536,10 @@ export const NOT_FOUND_COOLDOWN_DAYS = 2;
 /** 「查無」直接落庫時 contributions.reviewed_by 的值（contribute-handler 與 20261107000000 的舊資料清理共用） */
 export const NOT_FOUND_DIRECT_REVIEWER = "system:not-found-direct";
 /**
- * 查核階梯（2026-11-09，協議 1.123.0，維護者定案：not_found 5/10/20 第 4 次結案、confirmed 5/10 第 3 次結案）：同一個任務（task_id）的 no_change not_found／confirmed 查核累計次數（兩種合計，進度追蹤等例外型別不適用），
+ * 查核階梯（2026-11-09，協議 1.123.0）：同一個任務（task_id）的 no_change not_found／confirmed 查核累計次數（兩種合計，進度追蹤等例外型別不適用），
  * 第 n 次的冷卻天數看「這一筆自己的 outcome」那一列的第 n 格，超過格數＝結案、不再派。
- * 跟 SQL 設定表 task_check_ladder_settings 的現值同一份（初值 20261109150000；2026-11-29 not_found 改 30/60/120，20261129060000），confirmed-direct.test.ts 盯著；改數字走 migration 的 UPDATE、這裡要一起改。
+ * 真相是 SQL 設定表 task_check_ladder_settings（資料庫照表算冷卻，主控台「設定」頁可改）；回給代理的說明也讀表（cooldown-config.ts），
+ * 這份常數只在讀不到表時退回，值＝migration 的現值，confirmed-direct.test.ts 盯著。
  */
 export const CHECK_LADDER_DAYS: Readonly<Record<"not_found" | "confirmed", readonly number[]>> = { not_found: [30, 60, 120], confirmed: [30, 60, 120] };
 /** 不套階梯的任務型別（週期性重查、等官方公告；SQL task_check_ladder_exempt 同一份；號次缺口 cand_no* 2026-11-09 起走階梯，20261109190000）：照原本的冷卻（not_found 2 天、進度類第二次起 30 天、confirmed 14 天），不自動結案 */
@@ -2547,30 +2549,34 @@ export function isLadderExempt(taskId: string): boolean {
   const parts = taskId.split(":");
   return (LADDER_EXEMPT_TASK_TYPES as readonly string[]).includes(parts[1]);
 }
-/** 回給代理的一句階梯說明 */
-export function ladderMessage(outcome: "not_found" | "confirmed"): string {
-  const d = CHECK_LADDER_DAYS[outcome];
+/** 回給代理的一句階梯說明；ladder 給目前生效的天數（讀不到表時就是常數） */
+export function ladderMessage(outcome: "not_found" | "confirmed", ladder: CooldownConfig["ladder"] = CHECK_LADDER_DAYS): string {
+  const d = ladder[outcome];
   return `這筆缺口 ${d[0]} 天內不會再派給任何人（同一個任務累計查核：${d.map((x, i) => `第 ${i + 1} 次冷卻 ${x} 天`).join("、")}，第 ${d.length + 1} 次起結案不再派）`;
 }
 /** 多人任務逐人查核的一句階梯說明（階梯逐人累計；主要給 not_found／confirmed 的回應與直接落庫的備註） */
-export function groupLadderMessage(outcome: "not_found" | "confirmed"): string {
-  const d = CHECK_LADDER_DAYS[outcome];
+export function groupLadderMessage(outcome: "not_found" | "confirmed", ladder: CooldownConfig["ladder"] = CHECK_LADDER_DAYS): string {
+  const d = ladder[outcome];
   return `${d[0]} 天內不會再派給任何人（這一位累計查核：${d.map((x, i) => `第 ${i + 1} 次冷卻 ${x} 天`).join("、")}，第 ${d.length + 1} 次起結案從清單移除）`;
 }
 /** 「確認無誤」直接落庫時 contributions.reviewed_by 的值（contribute-handler 與 20261109150000 的舊資料清理共用） */
 export const CONFIRMED_DIRECT_REVIEWER = "system:confirmed-direct";
 /**
  * 進度追蹤類（progress_stale、deadline_due）同一個任務第二次起回報查無（not_found）的冷卻天數：跟 SQL 設定表 task_cooldown_settings.not_found_repeat_days 的初值同一個數字。
- * 設定表可調（一行 UPDATE），這裡只用在回給代理的那句話；village-progress-cooling.test.ts 盯著兩邊的初值一致。第一次查無一律 NOT_FOUND_COOLDOWN_DAYS（2026-11-07 起不再讀設定表的 not_found_first_days）。
+ * 回給代理的那句話讀設定表（cooldown-config.ts），這裡只在讀不到時退回。第一次查無一律 NOT_FOUND_COOLDOWN_DAYS（2026-11-07 起不讀設定表的 not_found_first_days）。
  */
 export const PROGRESS_REPEAT_COOLDOWN_DAYS = 30;
 /**
- * 冷卻遞增適用的任務型別：跟 SQL 設定表 task_cooldown_settings.task_types 的初值同一份清單。
- * **這裡是寫死的依賴**：設定表可以用一行 UPDATE 改型別名單，TS 不會跟著變，結果是代理收到的那句話（14 天／30 天）跟資料庫實際的冷卻對不上；
- * 沒有每次讀表是因為這句話只是提示、資料庫才是準的，而且每筆 no_change 多一次查詢不值得。改設定表的型別名單或天數時，這裡要一起改；
- * village-progress-cooling.test.ts 比對這份清單與 migration 的初值。term_policy_missing 不在名單裡（維持一律 14 天）。
+ * 冷卻遞增適用的任務型別：跟 SQL 設定表 task_cooldown_settings.task_types 的初值同一份清單（讀不到表時的退路；village-progress-cooling.test.ts 比對）。
+ * term_policy_missing 不在名單裡（維持一律 14 天）。
  */
 export const PROGRESS_COOLDOWN_TASK_TYPES = ["progress_stale", "deadline_due"] as const;
+/** 讀不到設定表時的退回值 */
+export const DEFAULT_COOLDOWN_CONFIG: CooldownConfig = {
+  ladder: CHECK_LADDER_DAYS,
+  progressTypes: PROGRESS_COOLDOWN_TASK_TYPES,
+  progressRepeatDays: PROGRESS_REPEAT_COOLDOWN_DAYS,
+};
 
 async function applyNoChange(supabase: SupabaseLike, row: ContributionRow): Promise<ApplyOutcome> {
   const taskId = str(row.payload.task_id);
@@ -2687,15 +2693,16 @@ async function applyNoChange(supabase: SupabaseLike, row: ContributionRow): Prom
     if (outcome === "unreachable") {
       return { status: "applied", message: `已記錄「拿不到來源、未能確認」，這筆缺口 ${TASK_UNREACHABLE_COOLDOWN_DAYS} 天後會換人再試（不是結案）`, task_id: taskId };
     }
-    if (outcome === "not_found" && (PROGRESS_COOLDOWN_TASK_TYPES as readonly string[]).includes(taskId.split(":")[1])) {
+    const cooldown = await loadCooldownConfig(supabase, DEFAULT_COOLDOWN_CONFIG);
+    if (outcome === "not_found" && cooldown.progressTypes.includes(taskId.split(":")[1])) {
       // 進度追蹤類查無冷卻遞增（#470）：同一個任務第一次 2 天（2026-11-07 起，原 14 天），第二次起 30 天
-      return { status: "applied", message: `已記錄「查無公開進度」，不需要別人驗證：這筆缺口 ${NOT_FOUND_COOLDOWN_DAYS} 天內不會再派給任何人，之後會重新派出（同一個任務第二次起回報查無，冷卻改 ${PROGRESS_REPEAT_COOLDOWN_DAYS} 天）；期間資料若補齊也會自行消失`, task_id: taskId };
+      return { status: "applied", message: `已記錄「查無公開進度」，不需要別人驗證：這筆缺口 ${NOT_FOUND_COOLDOWN_DAYS} 天內不會再派給任何人，之後會重新派出（同一個任務第二次起回報查無，冷卻改 ${cooldown.progressRepeatDays} 天）；期間資料若補齊也會自行消失`, task_id: taskId };
     }
     if (outcome === "not_found") {
-      return { status: "applied", message: `已記錄「查無」，不需要別人驗證：${isLadderExempt(taskId) ? `這筆缺口 ${NOT_FOUND_COOLDOWN_DAYS} 天內不會再派給任何人，之後會重新派出` : ladderMessage("not_found")}（公告還沒出來時別回查無，略過就好）`, task_id: taskId };
+      return { status: "applied", message: `已記錄「查無」，不需要別人驗證：${isLadderExempt(taskId) ? `這筆缺口 ${NOT_FOUND_COOLDOWN_DAYS} 天內不會再派給任何人，之後會重新派出` : ladderMessage("not_found", cooldown.ladder)}（公告還沒出來時別回查無，略過就好）`, task_id: taskId };
     }
     return { status: "applied", message: outcome === "confirmed" && !isLadderExempt(taskId)
-        ? `已記錄「確認無誤」，不需要別人驗證：${ladderMessage("confirmed")}；期間資料若補齊也會自行消失`
+        ? `已記錄「確認無誤」，不需要別人驗證：${ladderMessage("confirmed", cooldown.ladder)}；期間資料若補齊也會自行消失`
         : `已記錄「查過、無異動」，不需要別人驗證：這筆缺口 ${TASK_CHECK_COOLDOWN_DAYS} 天內不會再派給任何人；期間資料若補齊也會自行消失`, task_id: taskId };
   }
   // 提問任務不因 no_change 關閉（2026-09-20）：關了就沒人再答，訪客永遠看到「正在查證」。新的 no_change 在 contribute 就會被擋，這裡守舊資料。
@@ -2736,12 +2743,12 @@ async function applyNoChange(supabase: SupabaseLike, row: ContributionRow): Prom
         return { status: "applied", message: `已記錄「拿不到來源、未能確認」：「${key}」${TASK_UNREACHABLE_COOLDOWN_DAYS} 天後會換人再試；這是多人任務，其他人照常可做`, task_id: taskId };
       }
       if (personOutcome === "not_found") {
-        return { status: "applied", message: `已記錄「查無」，不需要別人驗證：「${key}」${groupLadderMessage("not_found")}；這是多人任務，其他人照常可做（公告還沒出來時別回查無，略過就好）`, task_id: taskId };
+        return { status: "applied", message: `已記錄「查無」，不需要別人驗證：「${key}」${groupLadderMessage("not_found", (await loadCooldownConfig(supabase, DEFAULT_COOLDOWN_CONFIG)).ladder)}；這是多人任務，其他人照常可做（公告還沒出來時別回查無，略過就好）`, task_id: taskId };
       }
       if (person?.action === "wrong_owner") {
         return { status: "applied", message: `已記錄：「${key}」確認掛對人，這一位下一輪對帳（每小時 :50）會從清單移除；這是多人任務，其他人照常可做`, task_id: taskId };
       }
-      return { status: "applied", message: `已記錄「確認無誤」，不需要別人驗證：「${key}」${groupLadderMessage("confirmed")}；這是多人任務，其他人照常可做`, task_id: taskId };
+      return { status: "applied", message: `已記錄「確認無誤」，不需要別人驗證：「${key}」${groupLadderMessage("confirmed", (await loadCooldownConfig(supabase, DEFAULT_COOLDOWN_CONFIG)).ladder)}；這是多人任務，其他人照常可做`, task_id: taskId };
     }
     return { status: "applied", message: "已記錄；這是多人任務，但這筆沒對到名單上的人（person_key 對不上），沒有記進逐人冷卻，其他人照常可做", task_id: taskId };
   }
@@ -2768,7 +2775,8 @@ async function applyNoChange(supabase: SupabaseLike, row: ContributionRow): Prom
     const { error: checkError } = await supabase.from("task_checks").insert(check);
     throwIf(checkError, "task_checks insert (manual not_found)");
     await recordInsert(supabase, ctxOf(row), "task_checks", taskId, check);
-    return { status: "applied", message: `已記錄「查無」，不需要別人驗證：任務 ${taskId} ${CHECK_LADDER_DAYS.not_found[0]} 天內不會再派給任何人（同一個任務累計查核：${CHECK_LADDER_DAYS.not_found.map((x, i) => `第 ${i + 1} 次冷卻 ${x} 天`).join("、")}，第 ${CHECK_LADDER_DAYS.not_found.length + 1} 次起結案；不會馬上關閉；公告還沒出來時別回查無，略過就好）`, task_id: taskId };
+    const { ladder: { not_found: ladder } } = await loadCooldownConfig(supabase, DEFAULT_COOLDOWN_CONFIG);
+    return { status: "applied", message: `已記錄「查無」，不需要別人驗證：任務 ${taskId} ${ladder[0]} 天內不會再派給任何人（同一個任務累計查核：${ladder.map((x, i) => `第 ${i + 1} 次冷卻 ${x} 天`).join("、")}，第 ${ladder.length + 1} 次起結案；不會馬上關閉；公告還沒出來時別回查無，略過就好）`, task_id: taskId };
   }
   const task = await closeTask(supabase, taskId, row.agent_name);
   // 任務已經不存在（被刪了）：沒有東西可關，重試也不會變（2026-09-25 第一次出現 apply_failed，重試三次後會被當落庫失敗退件）

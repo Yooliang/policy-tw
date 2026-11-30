@@ -324,3 +324,14 @@ Deno.test("C3 新增的職位（上一屆沒人）：有當選者算接任、沒
   assertEquals([rs[0].relation, rs[0].prev_name, rs[0].next_name], ["successor", null, "新人"]);
   assertFalse(/CREATE\s+TABLE/i.test(code(MIG)), "沒有新增表");
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("C1b handover_next_election_id 換一場，接任列跟著變", async () => {
+  const db = await buildDb();
+  await seedSeats(db);
+  await db.exec("UPDATE lineage_settings SET handover_display_enabled = true");
+  const before = await handover(db);
+  assert(before.length > 0);
+  await db.exec("UPDATE lineage_settings SET handover_next_election_id = 2022");
+  assert(JSON.stringify(await handover(db)) !== JSON.stringify(before));
+});

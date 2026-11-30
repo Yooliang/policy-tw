@@ -10,6 +10,7 @@ import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 import { fnText, migrationNames, readMig } from "./arms-pglite.ts";
 import { QUOTA_FIELDS } from "./console-admin-handler.ts";
+import { settingSpec } from "./console-settings-pglite.ts";
 import { loadSqlDefs, type Reader, readerProblem, replayDefinitions, reachable } from "./settings-readers.ts";
 import { BASE } from "./shared-dispatch-plan-pglite.ts";
 
@@ -132,4 +133,100 @@ Deno.test("6. 停用欄位：改值拒收；舊表單原值回送照收；其他
   const ok = await save(db, "tw", r.id, { priority: same.priority, priority_seconds: same.priority_seconds, requires_traffic: same.requires_traffic, enabled: false });
   assertEquals(ok.rows[0].enabled, false);
   await db.close();
+});
+
+// ---------------------------------------------------------------- 批 1：主控台「設定」白名單
+
+/** 每一欄：讀它的地方，與證明「改值→結果改變」的測試檔（都在 _shared/；沒有的寫理由） */
+type Entry = [Reader, string];
+const sql = (fn: string): Reader => ({ sql: fn });
+const edge = (file: string): Reader => ({ edge: file });
+const EFFECTS = "console-setting-effects.test.ts";
+const all = (reader: Reader, proof: string, cols: string): Record<string, Entry> => Object.fromEntries(cols.split(" ").map((c) => [c, [reader, proof] as Entry]));
+
+const SETTING_READERS: Record<string, Record<string, Entry>> = {
+  dispatch_backpressure: all(sql("dispatch_backpressure_state"), EFFECTS, "enabled max_pending_per_agent exempt_agents retry_after_seconds"),
+  dispatch_dead_end: all(sql("dispatch_dead_end_sweep"), EFFECTS, "enabled threshold park_days exempt_task_types"),
+  check_ladder: all(sql("task_check_ladder_days"), EFFECTS, "days"),
+  progress_cooldown: all(sql("task_check_cooldown_days_for"), EFFECTS, "enabled not_found_repeat_days task_types"),
+  queue: {
+    ...all(sql("task_boost"), "boost-days-level.test.ts", "boost_seconds"),
+    ...all(sql("manual_front_seconds"), "boost-days-level.test.ts", "manual_front_seconds"),
+    ...all(sql("visitor_front_seconds_for"), EFFECTS, "visitor_front_seconds visitor_front_pre_election_seconds"),
+    ...all(sql("verify_ticket_key"), "verify-base-rescale.test.ts", "verify_priority_seconds"),
+    ...all(sql("refresh_dispatch_blocked"), "refresh-blocked-skip-locked.test.ts", "dispatch_horizon_seconds"),
+    ...all(sql("verify_inherited_priority_seconds"), "verify-ticket-follows-task.test.ts", "verify_inherit_negative"),
+    ...all(sql("verify_ticket_step_seconds"), EFFECTS, "verify_redispatch_seconds verify_no_change_redispatch_seconds verify_voted_redispatch_seconds"),
+    ...all(sql("contribution_verify_pool"), "agent-breaker-skip-cooldown.test.ts", "redispatch_cooldown_seconds"),
+    ...all(sql("agent_breaker_state"), "agent-breaker-skip-cooldown.test.ts", "breaker_enabled breaker_window_seconds breaker_min_leases breaker_pause_seconds"),
+    ...all(sql("contribution_overvoted_flag_votes"), "overvoted-votes.test.ts", "overvoted_flag_multiplier"),
+    ...all(sql("contribution_overvoted_stop_votes"), "overvoted-votes.test.ts", "overvoted_stop_multiplier"),
+    ...all(sql("seed_auto_task_queue"), "rekey-keeps-queue-position.test.ts", "rekey_keep_position"),
+    ...all(sql("dispatch_chronic_stall"), "rekey-keeps-queue-position.test.ts", "stall_window_days stall_min_closed stall_max_contributions"),
+    ...all(sql("strong_lane_sweep"), "identity-auto-resolve.test.ts", "identity_pick_timeout_days"),
+    ...all(sql("seed_auto_task_queue"), "work-card-demand.test.ts", "demand_enabled"),
+    ...all(sql("work_card_demand_seconds"), EFFECTS, "demand_unit_seconds demand_cap_seconds demand_signal_days demand_halving_max demand_view_unit"),
+    ...all(edge("_shared/policy-bundle.ts"), EFFECTS, "bundle_enabled bundle_max_items bundle_min_items"),
+  },
+  election_task: {
+    ...all(sql("contribution_auto_tasks_term_policies"), "term-pledge-backfill-2022.test.ts", "enabled positions elected_only bulletin_roc_year bulletin_hint scope_note alias_election_ids"),
+    ...all(sql("task_band_seconds"), EFFECTS, "priority_days"),
+  },
+  traffic_watch: all(sql("contribution_auto_tasks_arms_tail"), "traffic-watch-arms.test.ts", "enabled"),
+  lineage: {
+    ...all(sql("contribution_auto_tasks_lineage_status"), "lineage-status.test.ts", "enabled dispatch_start_on open_cap_per_arm status_stale_days_active status_stale_days_idle gap_not_found_days"),
+    ...all(sql("contribution_auto_tasks_lineage_events"), "lineage-arms-start-date.test.ts", "event_recheck_days"),
+    ...all(sql("lineage_auto_event_from_progress"), "lineage-auto-events-handover.test.ts", "lineage_auto_events_enabled"),
+    ...all(sql("office_handover"), "lineage-auto-events-handover.test.ts", "handover_display_enabled handover_next_election_id"),
+  },
+  news: {
+    ...all(edge("system-one/index.ts"), "總開關在 system-one 入口直接判斷，沒有可單獨呼叫的函式", "enabled"),
+    ...all(edge("system-one/index.ts"), EFFECTS, "screen_every_hours daily_task_cap"),
+  },
+  progress_year: {
+    ...all(sql("dispatch_gap_full_progress_year"), "progress-year-arm.test.ts", "enabled daily_cap election_id progress_years allowed_election_types"),
+    ...all(sql("progress_year_docs"), "progress-year-arm.test.ts", "organs"),
+    ...all(sql("progress_year_candidate_pages"), "progress-year-arm.test.ts", "min_score max_pages excerpt_chars"),
+  },
+  strong_lane: {
+    ...all(sql("strong_lane_sweep"), "strong-lane.test.ts", "enabled stale_dispute_days"),
+    ...all(sql("strong_adjudications_auto_enqueue"), "strong-auto-enqueue.test.ts", "auto_enqueue_enabled auto_enqueue_limit"),
+  },
+  roster_scope: {
+    ...all(sql("contribution_auto_tasks_roster_villages"), "roster-check-gap.test.ts", "enabled recheck_days"),
+    ...all(sql("roster_scope_covers"), EFFECTS, "regions"),
+  },
+};
+
+Deno.test("7. 設定白名單：每一欄都登記了活著的讀者（讀者本體提到該表與該欄），登記表與白名單一一對應", async () => {
+  const defs = await loadSqlDefs();
+  const spec = settingSpec();
+  assertEquals(Object.keys(SETTING_READERS).sort(), spec.map((g) => g.group).sort());
+  const bad: string[] = [];
+  for (const g of spec) {
+    assertEquals(Object.keys(SETTING_READERS[g.group]).sort(), g.fields.map((f) => f.name).sort(), g.group);
+    for (const f of g.fields) {
+      const [reader] = SETTING_READERS[g.group][f.name];
+      const problem = readerProblem(defs, f.name, reader);
+      if (problem) bad.push(`${g.group}.${f.name}：${problem}`);
+      else if ("sql" in reader && !defs.bodies.get(reader.sql)!.includes(g.table)) bad.push(`${g.group}.${f.name}：${reader.sql} 沒有讀 ${g.table}`);
+    }
+  }
+  assertEquals(bad, []);
+});
+
+Deno.test("8. 設定白名單：「改值→結果改變」的測試檔存在而且提到該欄（只有 news.enabled 沒有）", async () => {
+  const unproven: string[] = [];
+  for (const [group, cols] of Object.entries(SETTING_READERS)) {
+    for (const [col, [, proof]] of Object.entries(cols)) {
+      if (!proof.endsWith(".test.ts")) {
+        unproven.push(`${group}.${col}`);
+        continue;
+      }
+      const src = await Deno.readTextFile(new URL(proof, import.meta.url));
+      const camel = col.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+      assert(src.includes(col) || src.includes(camel), `${proof} 沒有提到 ${group}.${col}`);
+    }
+  }
+  assertEquals(unproven, ["news.enabled"]);
 });

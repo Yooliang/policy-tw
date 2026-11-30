@@ -281,3 +281,16 @@ Deno.test("C3 排序位置：2022 補抄在 2026 人物基本資料與 2026 村�
   assert(backfill < council2026, `${backfill} < ${council2026}`);
   await db.close();
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("B5b 公報提示、範圍說明、公報民國年改了，題目跟著變", async () => {
+  const db = await buildDb(ARM);
+  const all = async () => JSON.stringify((await db.query("SELECT * FROM contribution_auto_tasks_term_policies() ORDER BY task_id")).rows);
+  await db.exec("UPDATE election_task_config SET bulletin_hint = NULL"); // 沒寫提示時才用民國年組出提示
+  for (const set of ["bulletin_roc_year = 99", "bulletin_hint = '改過的公報提示'", "scope_note = '改過的範圍說明'"]) {
+    const before = await all();
+    await db.exec(`UPDATE election_task_config SET ${set}`);
+    assert((await all()) !== before, set);
+  }
+  await db.close();
+});

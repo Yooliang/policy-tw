@@ -370,3 +370,26 @@ Deno.test("I 文字層：遷移檔名最新、回滾註解與開關說明在、�
   assert(!/cron\.schedule/i.test(mig), "這支不新增排程");
   assert(mig.includes("每日呼叫量"));
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("E2 election_id、allowed_election_types、excerpt_chars 改了，開題與摘錄跟著變", async () => {
+  const db = await fresh();
+  const [p] = await mayor(db, "新北市", ["推動捷運三環線"]);
+  const [c] = await mayor(db, "宜蘭縣", ["宜蘭幸福市集"], { type: "縣市議員" });
+  const [old] = await mayor(db, "花蓮縣", ["花蓮觀光"], { election: 2018 });
+  await db.exec(`UPDATE policies SET election_id = 2018 WHERE id = '${old}'`);
+  await doc(db, "新北市", "112年度", ["推動捷運三環線" + "，工程持續辦理".repeat(40)]);
+  await doc(db, "宜蘭縣", "112年度", ["宜蘭幸福市集"]);
+  await doc(db, "花蓮縣", "112年度", ["花蓮觀光"]);
+  await enable(db, ", progress_years = ARRAY[2023]");
+  const tid = (id: string) => `auto:progress_year_check:${id}:2023`;
+  assertEquals(await fullTids(db), [tid(p)]);
+  await db.exec("UPDATE progress_year_arm_config SET allowed_election_types = ARRAY['縣市長', '縣市議員']");
+  assertEquals(await fullTids(db), [tid(p), tid(c)].sort());
+  await db.exec("UPDATE progress_year_arm_config SET election_id = 2018");
+  assertEquals(await fullTids(db), [tid(old)]);
+  const len = async () => (await db.query<{ excerpt: string }>(`SELECT * FROM progress_year_candidate_pages('${p}', 2023)`)).rows[0].excerpt.length;
+  assert(await len() > 100);
+  await db.exec("UPDATE progress_year_arm_config SET excerpt_chars = 100");
+  assert(await len() <= 100);
+});

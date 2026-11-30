@@ -3,6 +3,7 @@
  * 只寫 contributions（待審佇列）；schema 驗證、來源網址格式、每 IP 每日限額、24 小時去重。
  */
 
+import { loadCooldownConfig } from "./cooldown-config.ts";
 import { canonicalPayload, ENCODING_INVALID_MESSAGE, MAX_BATCH, MAX_BATCH_ROSTER, sha256Hex, validateContributionRequest } from "./contribution-schema.ts";
 import { effectiveRosterBatchCap, loadQuotaLimits, type QuotaLimits } from "./quota-settings.ts";
 import { rosterBatchProblems } from "./roster-batch-gate.ts";
@@ -23,7 +24,7 @@ import { policyLikenessNotice } from "./policy-likeness.ts";
 import { claimKey, claimTarget, type ExistingClaim, findMergeTarget, findSameMachineClaim } from "./duplicate-claim.ts";
 import { handleVerify } from "./verify-handler.ts";
 import { fetchSource, hasUsableText } from "./system-one.ts";
-import { applyContribution, contributionStatusFor, followMergedInto, CHECK_LADDER_DAYS, CONFIRMED_DIRECT_REVIEWER, isLadderExempt, ladderMessage, NOT_FOUND_COOLDOWN_DAYS, NOT_FOUND_DIRECT_REVIEWER, nameMismatchMessage, type ApplyOutcome } from "./apply-contribution.ts";
+import { applyContribution, contributionStatusFor, followMergedInto, CONFIRMED_DIRECT_REVIEWER, DEFAULT_COOLDOWN_CONFIG, isLadderExempt, ladderMessage, NOT_FOUND_COOLDOWN_DAYS, NOT_FOUND_DIRECT_REVIEWER, nameMismatchMessage, type ApplyOutcome } from "./apply-contribution.ts";
 import { identityNameProblems, NAME_MISMATCH_HINT, renameCollision, renameCollisionMessage, renameOf } from "./person-identity-guard.ts";
 import { precheckApplyTargets } from "./apply-precheck.ts";
 import { normalizeCandidacyDistrictField } from "./electoral-district.ts";
@@ -907,20 +908,22 @@ export async function handleContribute(
   // 投票原本是為了擋「錯報查無就鎖 14 天」；冷卻只剩 2 天，錯報的代價很小，票是浪費。confirmed 的 no_change 2026-11-09 起也直接落庫（reviewed_by＝system:confirmed-direct，冷卻 7 天）。
   {
     const seenNotFound = new Set<string>();
+    // 回給代理的階梯說明照設定表的現值（讀不到退回常數）；沒有直接落庫的件就不查
+    const { ladder } = notFoundDirect.length ? await loadCooldownConfig(supabase, DEFAULT_COOLDOWN_CONFIG) : DEFAULT_COOLDOWN_CONFIG;
     for (const i of notFoundDirect) {
       if (seenNotFound.has(hashes[i])) continue; // 同批完全相同的只直接落庫第一筆，其餘走下面既有的同批去重
       seenNotFound.add(hashes[i]);
       const confirmed = (validation.items[i].payload as Record<string, unknown>).outcome === "confirmed";
       bypassNotes.set(i, confirmed
         ? {
-          note: `[系統] 已記錄「確認無誤」，不需要別人驗證；這個任務 ${CHECK_LADDER_DAYS.confirmed[0]} 天起進階梯冷卻（累計查核超過 ${CHECK_LADDER_DAYS.confirmed.length} 次就結案不再派）`,
+          note: `[系統] 已記錄「確認無誤」，不需要別人驗證；這個任務 ${ladder.confirmed[0]} 天起進階梯冷卻（累計查核超過 ${ladder.confirmed.length} 次就結案不再派）`,
           reviewedBy: CONFIRMED_DIRECT_REVIEWER,
         }
         : {
           note: ncLadderExempt(validation.items[i])
             ? `[系統] 已記錄「查無」，不需要別人驗證；這個任務 ${NOT_FOUND_COOLDOWN_DAYS} 天內不會再派，之後會重新派出（公告還沒出來時別回查無，略過就好）`
             // 查核階梯（1.123.0）：同一個任務（多人任務是同一位）累計第 n 次冷卻 5／10／20 天，第 4 次起結案
-            : `[系統] 已記錄「查無」，不需要別人驗證；${ladderMessage("not_found")}（多人任務是每一位各自累計；公告還沒出來時別回查無，略過就好）`,
+            : `[系統] 已記錄「查無」，不需要別人驗證；${ladderMessage("not_found", ladder)}（多人任務是每一位各自累計；公告還沒出來時別回查無，略過就好）`,
           reviewedBy: NOT_FOUND_DIRECT_REVIEWER,
         });
     }

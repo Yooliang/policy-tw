@@ -28,6 +28,8 @@ import { jpClient } from "../_shared/jp/client.ts";
  *   { action: "milestone_set", election_id, kind, election_type?, on_date, status, reason }
  *   { action: "rule_save", id?, rule, reason }（2026-10-13：派工規則新增／修改；id 不給＝新增。RPC console_admin_rule_save 在 public、
  *     用 site 分站寫 shared.dispatch_plan，所以 site=jp 也走台灣站的 client）
+ *   { action: "settings_list" }（開關落地批 1：設定頁的白名單與現值，唯讀）
+ *   { action: "setting_save", group, key?, values, reason }（白名單寫入，RPC console_admin_setting_save；只有台灣站）
  *
  * 回應：{ success: true, row } 或 { success: false, error }。
  */

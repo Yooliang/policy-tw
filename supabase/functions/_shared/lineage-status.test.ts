@@ -484,3 +484,12 @@ Deno.test("E4 /next 與派工函式沒被改：migration 沒有重定義 /next �
     assertFalse(MIG.includes(`FUNCTION ${f}(`), `${f} 不能在這支 migration 被改`);
   }
 });
+
+// ───── 開關落地批 1（20261201110000）：主控台可改的設定「改值→結果改變」 ─────
+Deno.test("C4b 設定表生效：status_stale_days_idle 調短後，停滯脈絡同一筆現況變成過期", async () => {
+  const db = await armDb();
+  await addLineage(db, 1, { status: ["planning", 150] });
+  assertEquals((await due(db)).length, 0);
+  await db.exec(`UPDATE lineage_settings SET status_stale_days_idle = 100 WHERE id = 1`);
+  assertEquals((await due(db)).length, 1);
+});

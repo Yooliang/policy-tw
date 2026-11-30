@@ -27,6 +27,7 @@ const DEF_RE = /\b(CREATE\s+(?:OR\s+REPLACE\s+)?(FUNCTION|VIEW|MATERIALIZED\s+VI
 
 export function replayDefinitions(sqls: readonly string[]): { bodies: Map<string, string>; roots: string[] } {
   const bodies = new Map<string, string>();
+  const overloads = new Map<string, Map<string, string>>(); // 同名不同參數的函式各留最新一版，本體合在一起看
   const views = new Set<string>();
   const roots: string[] = [];
   for (const raw of sqls) {
@@ -35,6 +36,7 @@ export function replayDefinitions(sqls: readonly string[]): { bodies: Map<string
       const name = norm(m[4]);
       if (m[3]) {
         bodies.delete(name);
+        overloads.delete(name);
         views.delete(name);
         continue;
       }
@@ -43,12 +45,18 @@ export function replayDefinitions(sqls: readonly string[]): { bodies: Map<string
         const tag = /\$[a-z_]*\$/i.exec(rest);
         if (!tag) continue;
         const start = tag.index + tag[0].length;
-        bodies.set(name, rest.slice(start, rest.indexOf(tag[0], start)));
+        const params = rest.slice(rest.indexOf("(") + 1, rest.indexOf(")")).replace(/\s+DEFAULT\s+[^,]+/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
+        const versions = overloads.get(name) ?? new Map<string, string>();
+        versions.set(params, rest.slice(start, rest.indexOf(tag[0], start)));
+        overloads.set(name, versions);
+        bodies.set(name, [...versions.values()].join("\n"));
       } else {
         bodies.set(name, rest.slice(0, rest.search(/;\s*\n|;\s*$/)));
         views.add(name);
       }
     }
+    // 缺口臂的按鍵／整表函式是用字串登記、動態呼叫的（dispatch_gap_arm_keys）
+    for (const d of sql.matchAll(/'(dispatch_gap_[a-z0-9_]+)(?:\([^')]*\))?'/g)) roots.push(d[1]);
     // 觸發器與 cron 排程是根：沒有人「呼叫」它們也會跑
     for (const t of sql.matchAll(/EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+((?:[a-z_]+\.)?[a-z0-9_]+)/gi)) roots.push(norm(t[1]));
     for (const c of sql.matchAll(/cron\.schedule\s*\(([\s\S]*?)\)\s*;/gi)) {
