@@ -65,7 +65,8 @@ const headerOf = (fn: string) => fn.slice(0, fn.indexOf("$function$") >= 0 ? fn.
 // 本檔的 20261019120000 是它的前一版；raw 的最後一版仍是 20261019120000。
 const VIL_CAP_MIG = "20261029030000_roster_batch_cap_80.sql";
 // raw 之後只允許 profile_gap 加 ipdb.tw 這一支（profile-gap-hint-ipdb.test.ts 逐字守）
-const RAW_LAST_MIG = "20261115010000_profile_gap_hint_ipdb.sql";
+// 之後 20261130105000 又給候選人基本檢查四段加了 live 守門（live-arms-batch1.test.ts 逐字守）
+const RAW_LAST_MIG = "20261130190000_live_arms_batch2.sql"; // 20261130190000 再給參選紀錄缺來源、參選狀態過期兩段加守門（live-arms-batch2.test.ts 逐字守）
 const CAP_FROM = "一次最多 150 筆（整批都是 candidacy";
 const CAP_TO = "一次最多 80 筆（整批都是 candidacy";
 

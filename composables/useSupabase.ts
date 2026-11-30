@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { mapLineage, mapLineageSummary, mapLineageListRow, lineageToListItem } from '../lib/lineage'
 import { ElectionType } from '../types'
+import { chunkIds, ownersLoaded, pendingOwnerIds } from '../lib/policy-owners'
 import { isClientError, isMissingFunction, isMissingRelation, withTimeoutAndRetry } from '../lib/retry'
 import { fetchAllPages, type PageResponse } from '../lib/fetch-all-pages'
 import { fetchKeysetAll, getKeysetPageSize } from '../lib/keyset-segments'
@@ -721,11 +722,52 @@ function politicianIdsWithPolicies(): Set<string> {
  *
  * 失敗只記 log 不丟出：少了這批頁面會退化成卡片出不來，但其他資料還是該顯示。
  */
+/**
+ * 整份「有政見的人物」。優先走一次 RPC（migration 20261130100000）：資料庫一次聚合約 1.2 秒，
+ * 取代 id 切 16 段、每段各重算一次相關子查詢（合計約 14 秒資料庫工作）。
+ * 函式不存在、逾時或回傳不是陣列時退回原本的分頁載入，行為與以前相同。
+ */
+async function fetchAllPoliticiansWithPolicies(): Promise<RawPolitician[]> {
+  try {
+    const { data } = await withTimeoutAndRetry('politicians_with_policies_all', (signal) =>
+      supabase.rpc('politicians_with_policies_all').abortSignal(signal).throwOnError(), { delaysMs: [], timeoutMs: 15_000 })
+    if (Array.isArray(data)) return data as unknown as RawPolitician[]
+    console.warn('[有政見的人物] 整批 RPC 回傳不是陣列，退回分頁載入')
+  } catch (err) {
+    console.warn('[有政見的人物] 整批 RPC 失敗，退回分頁載入', err)
+  }
+  return fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id')
+}
+
 async function loadPoliticiansWithPolicies(): Promise<void> {
   try {
-    mergePoliticians(await fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id'))
+    mergePoliticians(await fetchAllPoliticiansWithPolicies())
   } catch (err) {
     recordFailure('有政見的人物', err, loadPoliticiansWithPolicies)
+  }
+}
+
+/** 一次 RPC 最多帶幾個 id：PostgREST 一次最多回 1000 列，留餘裕 */
+const POLITICIAN_IDS_CHUNK = 500
+
+/**
+ * 只載這批政見的提出者（依 id 清單，分段並行）。函式還沒建（前端比 migration 早上線的空窗）就退回整批載入；
+ * 其他失敗照常丟出，讓上層記進全域錯誤、可重試。
+ */
+async function loadPoliticiansOfPolicies(rows: RawPolicy[]): Promise<void> {
+  const have = new Set(politicians.value.map(p => p.id))
+  const ids = [...new Set(rows.filter(r => !r.removed_at && r.politician_id).map(r => String(r.politician_id)))].filter(id => !have.has(id))
+  if (ids.length === 0) return
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += POLITICIAN_IDS_CHUNK) chunks.push(ids.slice(i, i + POLITICIAN_IDS_CHUNK))
+  try {
+    const parts = await Promise.all(chunks.map((chunk, i) => withTimeoutAndRetry(`politicians_with_policies_by_ids ${i}`, (signal) =>
+      supabase.rpc('politicians_with_policies_by_ids', { p_ids: chunk }).abortSignal(signal).throwOnError())))
+    mergePoliticians(parts.flatMap(r => (r.data ?? []) as unknown as RawPolitician[]))
+  } catch (err) {
+    if (!isMissingFunction(err)) throw err
+    console.warn('[政見清單] 依 id 撈人物的函式不存在，退回整批載入', err)
+    await loadPoliticiansWithPolicies()
   }
 }
 
@@ -734,6 +776,48 @@ function mergePoliticians(rows: RawPolitician[]): void {
   const seen = new Set(politicians.value.map(p => p.id))
   const loaded = rows.map(mapPolitician).filter(p => !seen.has(p.id))
   if (loaded.length > 0) politicians.value = [...politicians.value, ...loaded]
+}
+
+// ── 選舉頁按人物載入政見 ──────────────────────────────────────────────────────────────
+// 選舉頁的承諾／PK 檢視只用畫面上那批候選人的政見；整份政見 66,029 筆、約 67 頁各自重算，資料庫約 9.9 秒、傳輸約 18 MB。
+// 改成依人物 id 清單撈（RPC policies_with_logs_by_politicians，migration 20261130162000，一次最多 200 人、回單一 json）。
+/** 名下政見已經載進全域清單的人物 id（整份清單載完時不看這個，見 arePoliciesLoadedFor） */
+const policyOwnersLoaded = ref<ReadonlySet<string>>(new Set())
+const policyOwnersInflight = new Set<string>()
+
+/** 這批人物的政見都在全域清單裡了嗎（整份載完一律算） */
+export function arePoliciesLoadedFor(ids: Iterable<string>): boolean {
+  return ownersLoaded(ids, policyOwnersLoaded.value, policiesComplete.value)
+}
+
+/**
+ * 只載這批人物名下的政見，併進全域清單；已載過、已有請求在飛的人物不重撈。
+ * 函式還沒建（前端比 migration 早上線的空窗）、逾時或回傳不是陣列時退回整份載入（ensurePolicies），行為與以前相同。
+ * 其他失敗記進全域錯誤，可重試。
+ */
+export async function loadPoliciesOfPoliticians(ids: Iterable<string>): Promise<void> {
+  if (policiesComplete.value) return
+  const pending = pendingOwnerIds(ids, policyOwnersLoaded.value, policyOwnersInflight)
+  if (pending.length === 0) return
+  pending.forEach(id => policyOwnersInflight.add(id))
+  policiesLoadFailed.value = false
+  const release = (chunk: readonly string[]) => chunk.forEach(id => policyOwnersInflight.delete(id))
+  try {
+    await Promise.all(chunkIds(pending).map(async (chunk) => {
+      try {
+        const { data } = await withTimeoutAndRetry(`policies_with_logs_by_politicians ${chunk.length}`, (signal) =>
+          supabase.rpc('policies_with_logs_by_politicians', { p_ids: chunk }).abortSignal(signal).throwOnError(), { delaysMs: [1000], timeoutMs: 15_000 })
+        if (!Array.isArray(data)) throw new Error('依人物撈政見的函式回傳不是陣列')
+        mergePolicies((data as unknown as RawPolicy[]).filter(r => !r.removed_at).map(mapPolicy))
+        policyOwnersLoaded.value = new Set([...policyOwnersLoaded.value, ...chunk])
+      } finally {
+        release(chunk)
+      }
+    }))
+  } catch (err) {
+    console.warn('[政見清單] 依人物載入失敗，退回整份載入', err)
+    await ensurePolicies()
+  }
 }
 
 // ── 全部政見頁按縣市載入 ──────────────────────────────────────────────────────────────
@@ -759,10 +843,15 @@ export function loadPoliciesByRegion(region: string): Promise<void> {
   const all = region === 'All'
   const run = (async () => {
     try {
-      const [rows] = await Promise.all([
-        fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: all ? { listed: true } : { region, listed: true }, parallel: all ? 16 : 1 }),
-        all ? loadPoliticiansWithPolicies() : fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id', { eq: { region } }).then(mergePoliticians),
-      ])
+      // 全台：這頁只列 listed 政見，提出者約 1,090 人；以前把所有有政見的人（約 14,600 人、19.7 MB）都載進來。
+      // 改成先載政見、再只撈這批政見的提出者（migration 20261130090000）。單一縣市本來就小，維持與政見並行。
+      const [rows] = all
+        ? [await fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: { listed: true }, parallel: 16 })]
+        : await Promise.all([
+          fetchAllRows<RawPolicy>('policies_by_region', '*', 'id', { eq: { region, listed: true } }),
+          fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id', { eq: { region } }).then(mergePoliticians),
+        ])
+      if (all) await loadPoliticiansOfPolicies(rows)
       mergePolicies(rows.filter(r => !r.removed_at).map(mapPolicy))
       policyRegionsLoaded.value = new Set([...policyRegionsLoaded.value, region])
     } catch (err) {
@@ -1543,6 +1632,8 @@ export function useSupabase() {
     ensureDistricts,
     ensureDiscussions,
     ensurePolicies,
+    loadPoliciesOfPoliticians,
+    arePoliciesLoadedFor,
     policyCountsByElection,
     policiesLoadFailed,
     ensureVerificationSources,
