@@ -721,9 +721,26 @@ function politicianIdsWithPolicies(): Set<string> {
  *
  * 失敗只記 log 不丟出：少了這批頁面會退化成卡片出不來，但其他資料還是該顯示。
  */
+/**
+ * 整份「有政見的人物」。優先走一次 RPC（migration 20261130100000）：資料庫一次聚合約 1.2 秒，
+ * 取代 id 切 16 段、每段各重算一次相關子查詢（合計約 14 秒資料庫工作）。
+ * 函式不存在、逾時或回傳不是陣列時退回原本的分頁載入，行為與以前相同。
+ */
+async function fetchAllPoliticiansWithPolicies(): Promise<RawPolitician[]> {
+  try {
+    const { data } = await withTimeoutAndRetry('politicians_with_policies_all', (signal) =>
+      supabase.rpc('politicians_with_policies_all').abortSignal(signal).throwOnError(), { delaysMs: [], timeoutMs: 15_000 })
+    if (Array.isArray(data)) return data as unknown as RawPolitician[]
+    console.warn('[有政見的人物] 整批 RPC 回傳不是陣列，退回分頁載入')
+  } catch (err) {
+    console.warn('[有政見的人物] 整批 RPC 失敗，退回分頁載入', err)
+  }
+  return fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id')
+}
+
 async function loadPoliticiansWithPolicies(): Promise<void> {
   try {
-    mergePoliticians(await fetchAllRows<RawPolitician>('politicians_with_policies', '*', 'id'))
+    mergePoliticians(await fetchAllPoliticiansWithPolicies())
   } catch (err) {
     recordFailure('有政見的人物', err, loadPoliticiansWithPolicies)
   }
