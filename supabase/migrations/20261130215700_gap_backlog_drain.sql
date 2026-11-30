@@ -1,5 +1,5 @@
 -- ============================================================
--- 派工缺口事件的積壓消化（2026-12-01）
+-- 派工缺口事件的積壓消化（2026-11-30）
 --
 -- 起因（2026-11-30 正式庫唯讀實測）：
 --   cec-results-auto-10min 開票後一輪寫最多 2,000 筆 politician_elections.candidacy_status，逐列觸發器把每筆展開成
@@ -28,7 +28,7 @@
 --   每輪本函式約 4～8 秒（推估；實測其中最舊 3,000 筆的按鍵重算合計 3.4 秒，另加寫常駐表），
 --   這段時間內寫同一鍵的交易會等它 commit（與 seed 的 drain 同樣行為）；要縮短就調小 batch_size。
 --
--- 回滾：docs/rollback/20261201050000_gap_backlog_drain_rollback.sql。只想先停：
+-- 回滾：docs/rollback/20261130215700_gap_backlog_drain_rollback.sql。只想先停：
 --   UPDATE dispatch_gap_backlog_settings SET enabled = false WHERE id = 1;
 -- ============================================================
 
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS dispatch_gap_backlog_settings (
 INSERT INTO dispatch_gap_backlog_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 ALTER TABLE dispatch_gap_backlog_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE dispatch_gap_backlog_settings FROM PUBLIC, anon, authenticated;
-COMMENT ON TABLE dispatch_gap_backlog_settings IS '派工缺口事件積壓消化的設定（單列，20261201050000）：enabled 開關、未處理事件超過 min_pending 才做事、每輪最多 batch_size 筆。';
+COMMENT ON TABLE dispatch_gap_backlog_settings IS '派工缺口事件積壓消化的設定（單列，20261130215700）：enabled 開關、未處理事件超過 min_pending 才做事、每輪最多 batch_size 筆。';
 
 CREATE OR REPLACE FUNCTION dispatch_gap_backlog_drain() RETURNS INTEGER
 LANGUAGE plpgsql
@@ -98,7 +98,7 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION dispatch_gap_backlog_drain() FROM PUBLIC, anon, authenticated;
-COMMENT ON FUNCTION dispatch_gap_backlog_drain() IS '派工缺口事件積壓消化（20261201050000）：未處理事件超過門檻時多消化一批（只更新 dispatch_gaps，派工列由 seed 套用）。pg_cron dispatch-gap-backlog-drain。';
+COMMENT ON FUNCTION dispatch_gap_backlog_drain() IS '派工缺口事件積壓消化（20261130215700）：未處理事件超過門檻時多消化一批（只更新 dispatch_gaps，派工列由 seed 套用）。pg_cron dispatch-gap-backlog-drain。';
 
 DO $$
 BEGIN

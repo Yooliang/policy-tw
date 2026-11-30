@@ -1,5 +1,5 @@
 /**
- * 派工缺口事件積壓消化（migration 20261201050000_gap_backlog_drain.sql）守門。
+ * 派工缺口事件積壓消化（migration 20261130215700_gap_backlog_drain.sql）守門。
  *
  * 起因：2026-11-30 cec-results-auto 一輪寫 2,000 筆參選紀錄，逐列觸發器同一秒入列 26,860 筆事件；
  * 唯一的消化端是 seed 開頭 dispatch_gap_drain()（每 10 分鐘 500 筆），積到 45,000 筆以上、要約 15 小時才清完。
@@ -13,14 +13,14 @@ import { assert, assertEquals } from "jsr:@std/assert@1";
 import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 import { migrationNames, readMig } from "./arms-pglite.ts";
 
-const MIG_NAME = "20261201050000_gap_backlog_drain.sql";
+const MIG_NAME = "20261130215700_gap_backlog_drain.sql";
 const P0_NAME = "20261126170000_dispatch_gaps_phase0.sql";
 const DRAIN_NAME = "20261127120000_gap_drain_batch.sql";
 const MIG = await readMig(MIG_NAME);
 const P0 = await readMig(P0_NAME);
 const DRAIN_SRC = await readMig(DRAIN_NAME);
 const ROLLBACK = await Deno.readTextFile(
-  new URL("../../../docs/rollback/20261201050000_gap_backlog_drain_rollback.sql", import.meta.url),
+  new URL("../../../docs/rollback/20261130215700_gap_backlog_drain_rollback.sql", import.meta.url),
 );
 
 const code = MIG.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
