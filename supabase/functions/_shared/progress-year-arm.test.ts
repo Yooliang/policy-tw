@@ -1,5 +1,5 @@
 /**
- * 「查做了沒」派工臂（progress_year）守門（migration 20261130130000_progress_year_arm.sql）。
+ * 「查做了沒」派工臂（progress_year）守門（migration 20261130215000_progress_year_arm.sql）。
  *
  * 環境與 dispatch-gaps-go-live.test.ts 同一套（臂函式是假的、缺口常駐表／對帳／模式表跑真的），另外用真的官方文件索引表
  * （20261130110000）與 pg_trgm，人物／政見／參選紀錄用最小假表。
@@ -22,7 +22,7 @@ const PR1 = await read("20261126170000_dispatch_gaps_phase0.sql");
 const PR2 = await read("20261126180000_dispatch_gaps_phase0b.sql");
 const SAMPLE = await read("20261127044115_dispatch_gap_compare_diff_sample.sql");
 const DOCS = await read("20261130110000_official_document_pages.sql");
-const MIG_NAME = "20261130130000_progress_year_arm.sql";
+const MIG_NAME = "20261130215000_progress_year_arm.sql";
 const mig = await read(MIG_NAME);
 
 // ── 假環境（同 dispatch-gaps-phase0b.test.ts）──
@@ -364,7 +364,7 @@ Deno.test("H 涵蓋：有文件／文件讀不到／沒收文件", async () => {
 
 // ───────────────────────── I 文字層 ─────────────────────────
 Deno.test("I 文字層：遷移檔名最新、回滾註解與開關說明在、沒有排程", () => {
-  assert(MIG_NAME.startsWith("20261130130000"));
+  assert(MIG_NAME.startsWith("20261130215000"));
   assert(mig.includes("回滾"));
   assert(mig.includes("UPDATE progress_year_arm_config SET enabled = true"));
   assert(!/cron\.schedule/i.test(mig), "這支不新增排程");

@@ -47,7 +47,7 @@
 -- 回滾（互不依賴）：
 --   關閉：UPDATE progress_year_arm_config SET enabled = false WHERE id = 1;（下一輪 seed 開著的題全收回）
 --   退出：SELECT dispatch_gap_set_mode('progress_year', 'off', '回滾');
---   完全移除：docs/rollback/20261130130000_progress_year_arm_rollback.sql（拿掉觸發器、函式、登記，兩張新表另行決定留不留）。
+--   完全移除：docs/rollback/20261130215000_progress_year_arm_rollback.sql（拿掉觸發器、函式、登記，兩張新表另行決定留不留）。
 -- ============================================================
 
 SET lock_timeout = '10s';
@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS progress_year_arm_config (
   CONSTRAINT progress_year_arm_config_years_sane CHECK (cardinality(progress_years) >= 1 AND 2000 <= ALL (progress_years) AND 2100 >= ALL (progress_years))
 );
 COMMENT ON TABLE progress_year_arm_config IS
-  '「查做了沒」派工臂（progress_year）的設定，一列（id＝1）。enabled 預設 false＝臂不輸出任何任務。20261130130000';
+  '「查做了沒」派工臂（progress_year）的設定，一列（id＝1）。enabled 預設 false＝臂不輸出任何任務。20261130215000';
 INSERT INTO progress_year_arm_config (id, note) VALUES (1, '2026-11-30 建立，預設關。開：UPDATE progress_year_arm_config SET enabled = true WHERE id = 1')
 ON CONFLICT (id) DO NOTHING;
 ALTER TABLE progress_year_arm_config ENABLE ROW LEVEL SECURITY;
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS policy_progress_checks (
   )
 );
 COMMENT ON TABLE policy_progress_checks IS
-  '「查做了沒」的判定結果：一條政見一個年度一列。has_progress＝官方文件某頁有原句（落庫時逐字比對過）；no_public_progress＝候選頁沒提到（不是沒做）；document_unreadable＝文件讀不到（不算沒做）。20261130130000';
+  '「查做了沒」的判定結果：一條政見一個年度一列。has_progress＝官方文件某頁有原句（落庫時逐字比對過）；no_public_progress＝候選頁沒提到（不是沒做）；document_unreadable＝文件讀不到（不算沒做）。20261130215000';
 CREATE INDEX IF NOT EXISTS policy_progress_checks_checked_idx ON policy_progress_checks (checked_at);
 ALTER TABLE policy_progress_checks ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS policy_progress_checks_public_read ON policy_progress_checks;
@@ -184,7 +184,7 @@ LANGUAGE sql IMMUTABLE AS $$
              '[0-9０-９]+', '', 'g'),
            '[[:space:][:punct:]　、，。；：！？「」『』（）《》〈〉．·…—－～％﹪%]+', '', 'g')
 $$;
-COMMENT ON FUNCTION progress_year_title_key(TEXT, TEXT) IS '政見標題去地名、數字、標點後的字串，候選頁比對用（20261130130000）';
+COMMENT ON FUNCTION progress_year_title_key(TEXT, TEXT) IS '政見標題去地名、數字、標點後的字串，候選頁比對用（20261130215000）';
 
 -- 候選頁：政見 × 年度 → 最多 max_pages 頁（文件 id、頁碼、分數、摘錄）。驗票者也呼叫同一支，所以拿到的是同樣那幾頁。
 CREATE OR REPLACE FUNCTION progress_year_candidate_pages(p_policy UUID, p_year INTEGER)
@@ -296,7 +296,7 @@ LANGUAGE sql STABLE AS $$
    WHERE k.is_open OR k.rn <= GREATEST(cfg.daily_cap - today.n, 0)
 $$;
 COMMENT ON FUNCTION dispatch_gap_full_progress_year() IS
-  '20261130130000：「查做了沒」臂（progress_year）的整表版。設定表 enabled＝false 回 0 列；每日新開題受 daily_cap 限制，已開著的題照舊留著。';
+  '20261130215000：「查做了沒」臂（progress_year）的整表版。設定表 enabled＝false 回 0 列；每日新開題受 daily_cap 限制，已開著的題照舊留著。';
 REVOKE ALL ON FUNCTION dispatch_gap_full_progress_year() FROM PUBLIC, anon, authenticated;
 
 -- 按鍵版：鍵＝task_id；整表本來就小（每日上限 × 開著的題），直接過濾整表版，不另寫一份（上限與排名要看全部才一致）
@@ -305,7 +305,7 @@ RETURNS TABLE (task_id TEXT, task_type TEXT, target JSONB, what_we_need TEXT, hi
 LANGUAGE sql STABLE AS $$
   SELECT f.* FROM dispatch_gap_full_progress_year() f WHERE f.task_id = ANY (p_keys)
 $$;
-COMMENT ON FUNCTION dispatch_gap_recompute_progress_year(TEXT[]) IS '20261130130000：progress_year 的按鍵版（鍵＝task_id）；對整表版過濾，登記在 dispatch_gap_arm_keys.recompute_fn。';
+COMMENT ON FUNCTION dispatch_gap_recompute_progress_year(TEXT[]) IS '20261130215000：progress_year 的按鍵版（鍵＝task_id）；對整表版過濾，登記在 dispatch_gap_arm_keys.recompute_fn。';
 REVOKE ALL ON FUNCTION dispatch_gap_recompute_progress_year(TEXT[]) FROM PUBLIC, anon, authenticated;
 
 -- ⑥ 登記：臂名、窗口規則、時間軸段、常駐缺口 ------------------------------------------------
@@ -422,7 +422,7 @@ BEGIN
   RETURN NULL;
 END;
 $$;
-COMMENT ON FUNCTION dispatch_gap_on_change_py() IS '20261130130000：progress_year 臂的事件入列函式；設定表關著時（除了設定表自己）第一行離開。';
+COMMENT ON FUNCTION dispatch_gap_on_change_py() IS '20261130215000：progress_year 臂的事件入列函式；設定表關著時（除了設定表自己）第一行離開。';
 REVOKE ALL ON FUNCTION dispatch_gap_on_change_py() FROM PUBLIC, anon, authenticated;
 
 DROP TRIGGER IF EXISTS trg_dispatch_gap_py_config ON progress_year_arm_config;

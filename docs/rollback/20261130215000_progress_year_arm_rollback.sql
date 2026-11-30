@@ -1,4 +1,4 @@
--- 回滾 20261130130000_progress_year_arm.sql（查做了沒派工臂）。先關再拆，兩張新表看要不要留。
+-- 回滾 20261130215000_progress_year_arm.sql（查做了沒派工臂）。先關再拆，兩張新表看要不要留。
 -- 1. 只關：臂輸出歸零，開著的題下一輪 seed 收回
 --    UPDATE progress_year_arm_config SET enabled = false WHERE id = 1;
 -- 2. 退出派工：SELECT dispatch_gap_set_mode('progress_year', 'off', '回滾');
