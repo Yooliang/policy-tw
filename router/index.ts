@@ -2,6 +2,7 @@ import type { Router, RouteRecordRaw } from 'vue-router'
 import { useGlobalState } from '../composables/useGlobalState'
 import { useSupabase } from '../composables/useSupabase'
 import type { PageSnapshot } from '../lib/ssg/page-data'
+import { INCUMBENTS_ON, INCUMBENTS_PATH, incumbentsRouteMode } from '../lib/incumbents'
 import { handleChunkLoadError, isChunkLoadError, setPendingPath } from '../lib/chunk-reload'
 // 記下第一次載入的路徑（人物一覽、政黨頁換頁進來要整頁載入預渲染那一份，見 lib/full-load.ts）
 import '../lib/full-load'
@@ -33,6 +34,10 @@ export const routes: RouteRecordRaw[] = [
     name: 'tracking',
     component: () => import('../pages/PolicyTracking.vue'),
   },
+  // 現任人員（2026-11-30）：建置變數 VITE_INCUMBENTS_PAGE=on 才是真的頁面；關著導回政見頁（選單也不顯示）
+  incumbentsRouteMode(INCUMBENTS_ON) === 'page'
+    ? { path: INCUMBENTS_PATH, name: 'incumbents', component: () => import('../pages/Incumbents.vue') }
+    : { path: INCUMBENTS_PATH, redirect: '/tracking' },
   {
     path: '/policy/:policyId',
     name: 'policy',
