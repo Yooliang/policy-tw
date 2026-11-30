@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { mapLineage, mapLineageSummary, mapLineageListRow, lineageToListItem } from '../lib/lineage'
 import { ElectionType } from '../types'
+import { chunkIds, ownersLoaded, pendingOwnerIds } from '../lib/policy-owners'
 import { isClientError, isMissingFunction, isMissingRelation, withTimeoutAndRetry } from '../lib/retry'
 import { fetchAllPages, type PageResponse } from '../lib/fetch-all-pages'
 import { fetchKeysetAll, getKeysetPageSize } from '../lib/keyset-segments'
@@ -775,6 +776,48 @@ function mergePoliticians(rows: RawPolitician[]): void {
   const seen = new Set(politicians.value.map(p => p.id))
   const loaded = rows.map(mapPolitician).filter(p => !seen.has(p.id))
   if (loaded.length > 0) politicians.value = [...politicians.value, ...loaded]
+}
+
+// ── 選舉頁按人物載入政見 ──────────────────────────────────────────────────────────────
+// 選舉頁的承諾／PK 檢視只用畫面上那批候選人的政見；整份政見 66,029 筆、約 67 頁各自重算，資料庫約 9.9 秒、傳輸約 18 MB。
+// 改成依人物 id 清單撈（RPC policies_with_logs_by_politicians，migration 20261130140000，一次最多 200 人、回單一 json）。
+/** 名下政見已經載進全域清單的人物 id（整份清單載完時不看這個，見 arePoliciesLoadedFor） */
+const policyOwnersLoaded = ref<ReadonlySet<string>>(new Set())
+const policyOwnersInflight = new Set<string>()
+
+/** 這批人物的政見都在全域清單裡了嗎（整份載完一律算） */
+export function arePoliciesLoadedFor(ids: Iterable<string>): boolean {
+  return ownersLoaded(ids, policyOwnersLoaded.value, policiesComplete.value)
+}
+
+/**
+ * 只載這批人物名下的政見，併進全域清單；已載過、已有請求在飛的人物不重撈。
+ * 函式還沒建（前端比 migration 早上線的空窗）、逾時或回傳不是陣列時退回整份載入（ensurePolicies），行為與以前相同。
+ * 其他失敗記進全域錯誤，可重試。
+ */
+export async function loadPoliciesOfPoliticians(ids: Iterable<string>): Promise<void> {
+  if (policiesComplete.value) return
+  const pending = pendingOwnerIds(ids, policyOwnersLoaded.value, policyOwnersInflight)
+  if (pending.length === 0) return
+  pending.forEach(id => policyOwnersInflight.add(id))
+  policiesLoadFailed.value = false
+  const release = (chunk: readonly string[]) => chunk.forEach(id => policyOwnersInflight.delete(id))
+  try {
+    await Promise.all(chunkIds(pending).map(async (chunk) => {
+      try {
+        const { data } = await withTimeoutAndRetry(`policies_with_logs_by_politicians ${chunk.length}`, (signal) =>
+          supabase.rpc('policies_with_logs_by_politicians', { p_ids: chunk }).abortSignal(signal).throwOnError(), { delaysMs: [1000], timeoutMs: 15_000 })
+        if (!Array.isArray(data)) throw new Error('依人物撈政見的函式回傳不是陣列')
+        mergePolicies((data as unknown as RawPolicy[]).filter(r => !r.removed_at).map(mapPolicy))
+        policyOwnersLoaded.value = new Set([...policyOwnersLoaded.value, ...chunk])
+      } finally {
+        release(chunk)
+      }
+    }))
+  } catch (err) {
+    console.warn('[政見清單] 依人物載入失敗，退回整份載入', err)
+    await ensurePolicies()
+  }
 }
 
 // ── 全部政見頁按縣市載入 ──────────────────────────────────────────────────────────────
@@ -1589,6 +1632,8 @@ export function useSupabase() {
     ensureDistricts,
     ensureDiscussions,
     ensurePolicies,
+    loadPoliciesOfPoliticians,
+    arePoliciesLoadedFor,
     policyCountsByElection,
     policiesLoadFailed,
     ensureVerificationSources,

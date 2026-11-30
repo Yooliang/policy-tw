@@ -75,7 +75,7 @@ const route = useRoute()
  * 上次定位的還原（restoreLocation）仍只限手機寬度。
  */
 const panelLayout = () => typeof window !== 'undefined'
-const { elections, politicians, policies, locations, categories, getElectionBySegment, getPoliticianElectionData, loading, error, getElectoralDistrictByTownship, electoralDistrictAreas, ensureDistricts, ensureOfficialRegionalStats, loadPoliticiansByElection, loadedElections, ensurePolicies, policiesComplete, policyCountsByElection, policiesLoadFailed, retry, politicianListIncomplete, availableElectionTypes, townshipDirectory, loadTownshipDirectory } = useSupabase()
+const { elections, politicians, policies, locations, categories, getElectionBySegment, getPoliticianElectionData, loading, error, getElectoralDistrictByTownship, electoralDistrictAreas, ensureDistricts, ensureOfficialRegionalStats, loadPoliticiansByElection, loadedElections, loadPoliciesOfPoliticians, arePoliciesLoadedFor, policyCountsByElection, policiesLoadFailed, retry, politicianListIncomplete, availableElectionTypes, townshipDirectory, loadTownshipDirectory } = useSupabase()
 
 // Helper: 取得候選人在該選舉的類型
 function getElectionType(politician: any): string | undefined {
@@ -176,7 +176,7 @@ async function loadElectionData(id: number, region: string, subRegion: string) {
 
 onMounted(() => {
   // 卡片上的「N 項承諾」與 SEO 描述的政見數：數字就在每位候選人那一屆的參選列上（人物一到就有），不用另外撈。
-  // 也不是 ensurePolicies：整份政見清單 14,000 筆，這一頁預設的候選人檢視用不到。
+  // 也不是 ensurePolicies：整份政見清單 66,000 筆，這一頁預設的候選人檢視用不到。
   // 首屏只要候選人清單（路由解析時已經先發了，這裡接手同一個 promise，見 router/index.ts）。
   // 次要資料等第一批卡片載完、畫上去之後才抓（2026-10-31，載入順序優化）：
   // 政見清單 257 KB 與選舉區對應 77 KB 以前在這裡一掛載就發，在行動網路上跟卡片搶頻寬。
@@ -188,7 +188,7 @@ onMounted(() => {
   void firstCards.catch(() => undefined).then(() => runAfterRender(() => {
     // 整份政見清單（14,000 筆）只有承諾／PK 檢視與「最近更新／關注度」排序用得到（needsFullPolicies），進到那些檢視才載；
     // 預設的候選人檢視只讀承諾數對照。串聯檢視不需要整份政見與選舉區（離開串聯時補載）
-    if (viewMode.value !== 'issues') { if (needsFullPolicies.value) ensurePolicies(); ensureDistricts() }
+    if (viewMode.value !== 'issues') { if (needsFullPolicies.value) ensureElectionPolicies(); ensureDistricts() }
     // 地方基本統計（RegionalStatsPanel 在這一頁不自己抓，由這裡統一排）
     ensureOfficialRegionalStats()
   }, nextTick))
@@ -377,7 +377,6 @@ const SORT_OPTIONS = computed<SortIconOption<SortMode>[]>(() => [
 const needsFullPolicies = computed(() =>
   viewMode.value === 'pledges' || viewMode.value === 'comparison'
   || (viewMode.value === 'politicians' && (sortMode.value === 'updated' || sortMode.value === 'attention')))
-watch(needsFullPolicies, (need) => { if (need && typeof window !== 'undefined') void ensurePolicies() })
 /**
  * 每位候選人的統計：最後變動時間與表態總數要掃政見（只在選了那兩種排序、整份載完後才有值），
  * 筆數讀這一屆的政見數對照（卡片上的數字同一份來源；以前是名下全部屆別的筆數）。
@@ -388,6 +387,8 @@ const policyStatsByPolitician = computed(() => {
   for (const [id, c] of Object.entries(counts)) m.set(id, { updated: '', count: c.policy, attention: 0 })
   if (sortMode.value === 'updated' || sortMode.value === 'attention') {
     for (const p of policies.value) {
+      // 只算這一屆的政見：依人物載入時全域清單不一定帶齊其他屆別，這樣不論載入方式結果都一致
+      if (!belongsToThisElection(p)) continue
       const st = m.get(p.politicianId) ?? { updated: '', count: 0, attention: 0 }
       // updatedAt 是 timestamptz（內容任何變動都會蓋，含代理套用的更正）；快照還沒帶這欄時退回只有「日」的 lastUpdated
       const touched = p.updatedAt ?? p.lastUpdated ?? ''
@@ -812,6 +813,17 @@ const hasLocalCandidates = computed(() => {
 const hasLegislatorRace = computed(() => availableElectionTypes.value.includes(ElectionType.LEGISLATOR))
 
 const electionPoliticianIds = computed(() => new Set(electionPoliticians.value.map(c => c.id)))
+
+/**
+ * 承諾／PK／「最近更新・關注度」排序只用畫面上這批候選人的政見：依人物 id 載（一次最多 200 人），不載整份 66,029 筆（約 10 秒資料庫工作、18 MB）。
+ * 切縣市、鄉鎮、層級分頁而多載了候選人時，監看到新人物就補載他們的政見；函式不存在或逾時時，載入函式自己退回整份載入。
+ */
+function ensureElectionPolicies(): Promise<void> {
+  return loadPoliciesOfPoliticians(electionPoliticianIds.value)
+}
+/** 畫面上這批候選人的政見都載進來了（整份載完也算）；沒載完之前不能說「尚無承諾」 */
+const policiesReady = computed(() => arePoliciesLoadedFor(electionPoliticianIds.value))
+watch([needsFullPolicies, electionPoliticianIds], ([need]) => { if (need && typeof window !== 'undefined') void ensureElectionPolicies() })
 
 /**
  * 這筆政見屬不屬於這場選舉。2026-09-18 之前三個檢視都只看「這個人有參加這場選舉」，
@@ -1955,8 +1967,8 @@ useSwipeTabs(swipeEl, {
         />
       </div>
       <!-- 整份政見是進到這個檢視才載的：載完之前不能說「尚無承諾」 -->
-      <LoadError v-if="viewMode === 'pledges' && !policiesComplete && policiesLoadFailed" inline message="承諾暫時讀不到" data-testid="pledges-error" @retry="retry()" />
-      <p v-else-if="viewMode === 'pledges' && !policiesComplete" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pledges-loading">承諾載入中…</p>
+      <LoadError v-if="viewMode === 'pledges' && !policiesReady && policiesLoadFailed" inline message="承諾暫時讀不到" data-testid="pledges-error" @retry="retry()" />
+      <p v-else-if="viewMode === 'pledges' && !policiesReady" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pledges-loading">承諾載入中…</p>
       <p v-else-if="viewMode === 'pledges' && pagedCampaignPolicies.length === 0 && !loading" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400" data-testid="pledges-empty">尚無承諾</p>
       <Pagination v-if="viewMode === 'pledges'" :page="pledgePage" :total-pages="pledgeTotalPages" @update:page="goPledgePage" />
 
@@ -1999,8 +2011,8 @@ useSwipeTabs(swipeEl, {
           <p v-else class="font-bold text-slate-700">先在左側選擇鄉鎮市區</p>
           <p class="text-sm mt-1">{{ levelLabel(pkLevel) }}的政見 PK 是一個{{ pkMissing === 'county' ? '縣市' : '鄉鎮市區' }}一場，選好之後就會並排這一場的參選人。</p>
         </div>
-        <LoadError v-else-if="!policiesComplete && policiesLoadFailed" inline message="政見暫時讀不到" data-testid="pk-error" @retry="retry()" />
-        <p v-else-if="!policiesComplete" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pk-loading">政見載入中…</p>
+        <LoadError v-else-if="!policiesReady && policiesLoadFailed" inline message="政見暫時讀不到" data-testid="pk-error" @retry="retry()" />
+        <p v-else-if="!policiesReady" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pk-loading">政見載入中…</p>
         <PolicyPk
           v-else
           :title="pkTitle"
