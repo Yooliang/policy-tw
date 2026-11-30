@@ -6,7 +6,7 @@
 # 前端開關：VITE_POLITICIANS_BUNDLE_STATIC=on（GitHub 儲存庫變數，預設關），所以這支 workflow 可以先跑、前端稍後才切。
 #
 # 只用 anon 金鑰讀資料；上傳用 supabase CLI 的管理權杖（與 data-md.yml、CI 的 db push 同一個），不需要新金鑰。
-# 儲存桶由 migration 20261130170000_bundles_bucket.sql 建立，所以接在 main 的 CI 成功之後也跑一次。
+# 儲存桶由 migration 20261130215600_bundles_bucket.sql 建立，所以接在 main 的 CI 成功之後也跑一次。
 # 驗證：Actions → 預產人物整包 → Run workflow，跑完打 <專案網址>/storage/v1/object/public/bundles/politicians-with-policies.json 看 generated_at。
 # 回滾：把變數 VITE_POLITICIANS_BUNDLE_STATIC 設成 off（或刪掉）並重新部署；再刪本檔，桶可留著。
 name: 預產人物整包
