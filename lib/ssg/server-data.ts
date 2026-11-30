@@ -28,7 +28,8 @@ import { electionSegment, segmentOfId } from '../election-route'
 import type { PartyAliasRow, PartyRegistry, PartyRow } from '../parties'
 import type { Matrix as PolicyMatrix } from '../md/dataset'
 import { supabasePublic } from '../supabase'
-import { INCUMBENTS_ON, INCUMBENTS_PATH } from '../incumbents'
+import { INCUMBENTS_ON, INCUMBENTS_PATH, type IncumbentRow } from '../incumbents'
+import { loadIncumbentPreview } from '../incumbents-load'
 import { directoryFor, partyListFor } from './page-data'
 import { buildSitemapMeta } from '../sitemap'
 import { summarizePolicies } from '../policy-summary'
@@ -126,7 +127,18 @@ async function loadFullDataset(): Promise<DataSnapshot> {
   console.log(`[ssg] dataset ready: policies=${base.policies.length} politicians=${politicians.length} (rows=${rows.length}) referencedPoliticians=${referenced.size} elections=${base.elections.length} discussions=${base.discussions.length} lineages=${lineages.length} parties=${partyRegistry.parties.length}`)
   const policyMatrix = await loadPolicyMatrix()
   const regionalData = await loadRegionalData()
-  return { ...base, politicians, stats, lineages, lineagesComplete: true, partyRegistry, policyMatrix, ...(regionalData ? { regionalData } : {}) }
+  const incumbentsPreview = INCUMBENTS_ON ? await loadIncumbentsForPrerender() : null
+  return { ...base, politicians, stats, lineages, lineagesComplete: true, partyRegistry, policyMatrix, ...(regionalData ? { regionalData } : {}), ...(incumbentsPreview ? { incumbentsPreview } : {}) }
+}
+
+/**
+ * 現任人員頁（/incumbents，開關開著才撈）的首屏名單。讀不到或 0 筆重試三次後中止建置：
+ * 沒有名單那一頁會是空殼，postbuild 一樣會擋，這裡先講清楚是哪一塊。
+ */
+async function loadIncumbentsForPrerender(): Promise<IncumbentRow[]> {
+  const rows = await withRetry('incumbent_cards（現任人員首屏）', loadIncumbentPreview, (r) => r.length > 0)
+  console.log(`[ssg] 現任人員首屏名單 ${rows.length} 位`)
+  return rows
 }
 
 /**
@@ -243,7 +255,7 @@ function computeStats(politicians: Politician[], base: DataSnapshot): DataStats 
 /** 靜態內容頁。工具頁（/verify /contributions /tasks /stats /ai /profile /auth/callback）刻意不預渲染。 */
 const STATIC_CONTENT_ROUTES = ['/', '/tracking', '/analysis', '/elections', '/community', '/regional-data', '/donation', '/skill', '/vision', '/privacy', '/terms', '/contact', '/sources', '/politicians', '/parties']
 
-/** 現任人員頁：開關開了才預渲染（只有標題與骨架）、進網站地圖；關著完全不出現 */
+/** 現任人員頁：開關開了才預渲染（標題＋縣市長名單）、進網站地圖；關著完全不出現 */
 const INCUMBENT_ROUTES = INCUMBENTS_ON ? [INCUMBENTS_PATH] : []
 
 const VILLAGE_CHIEF = '村里長'

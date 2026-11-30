@@ -292,6 +292,10 @@ function buildPageSnapshotRaw(to: RouteLocationNormalized, full: DataSnapshot): 
     case 'sources':
       return { ...base, verificationSources: full.verificationSources }
 
+    case 'incumbents':
+      // 只帶首屏那一組（縣市長）；整份約 1,100 人由頁面掛載後自己讀（pages/Incumbents.vue）
+      return full.incumbentsPreview ? { ...base, incumbentsPreview: full.incumbentsPreview } : base
+
     default:
       return base
   }
