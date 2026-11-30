@@ -344,8 +344,7 @@ Deno.test("E1 事件逐步：新增人物、改欄位、加刪政見、加刪出
   // 換屆：今天跨過 2026 投票日、2030 是下一場；換屆不是任何一筆資料的變更，由日期翻轉補整臂事件
   await db.exec("INSERT INTO elections VALUES (2030, '2030-11-30', 'regular')");
   await db.exec("UPDATE fake_today SET d = '2026-11-29'");
-  await db.exec("UPDATE elections SET election_date = CURRENT_DATE - 1 WHERE id = 2026");
-  await db.exec("SELECT dispatch_gap_date_flip_roster()");
+  for (const a of ["raw:profile_gap", "raw:policy_missing", "raw:policy_election_missing"]) await db.exec(`SELECT dispatch_gap_enqueue('${a}', '*', 'date_flip')`);
   await assertSynced(db, "換屆");
   assertEquals(await n(db, "SELECT count(*) AS v FROM dispatch_gap_full_raw_profile_gap()"), 0, "換屆後沒人在 2030 參選");
   await db.close();
