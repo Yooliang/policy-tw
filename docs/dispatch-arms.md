@@ -128,6 +128,8 @@ priority_days = 屆基準 ＋ 層級 ＋ 種類 ＋ 流量提層（＋ 需求疊
 | `policy_election_mismatch` / `policy_election_missing` | 政見的選舉歸屬錯／缺 |
 | `legacy_audit`、`profile_detail_gap`、`party_info_missing`、`policy_validity`、`district_seats_missing` | 量少的雜項臂（`legacy_audit` 為舊資料稽核） |
 
+> **事件化（live）狀態（2026-11-30）**：上表的 `profile_gap`、`policy_missing`、`policy_validity`（政見沒主要出處）、`policy_election_missing` 四支（臂名 `raw:profile_gap` 等）已切 live（`20261130105000_live_arms_batch1_candidate_basics.sql`，守門 `live-arms-batch1.test.ts`）：總表讀常駐缺口表，事件（人物、當屆參選紀錄、政見、主要出處、縣市名、屆別、規則 `mayor_policies`）入列後由 drain 按鍵重算，投票日隔天由既有日期翻轉排程補整臂事件；`contribution_auto_tasks_raw()` 的這四段在模式是 live 時整段不跑（`[LIVE-GUARD]`）。改這四段的條件時，整表版 `dispatch_gap_full_raw_*` 與按鍵版 `dispatch_gap_recompute_raw_*` 要一起改，並同步 raw 本體。回滾：`dispatch_gap_set_mode('raw:<臂>', 'shadow')`。
+>
 > 第 2.3 節臂名表是依 2026-11-07 佇列內容與臂的命名整理，「是什麼」欄為意譯；確切欄位語意以 `contribution_auto_tasks_arms()` 與 `public/skill-types.md` 為準（未逐臂查證）。
 >
 > `activity_rules` 還有 `policy_missing` 相關的 `raw:policy_missing`（規則 3、49）等窗口規則；窗口條件細節不在本文範圍。
@@ -385,7 +387,7 @@ SELECT * FROM lease_outcomes_7d ORDER BY expired DESC LIMIT 30;
 - 例（2026-12 的選舉）：國政 `policy_missing` ＝ 7,200＋170＋15 天；市区町村 `avatar_missing` ＝ 7,200＋130＋10 天。
 - 舊的 `priority:<臂>` 規則秒數不再被讀；改值要改 `task_band_seconds` 家族函式的 migration。
 
-## 屆別不符臂 mismatch 的開題條件（2026-11-30 收緊，`20261130150000_mismatch_arm_tighten.sql`）
+## 屆別不符臂 mismatch 的開題條件（2026-11-30 收緊，`20261130175000_mismatch_arm_tighten.sql`）
 
 臂 mismatch（任務型別 `policy_election_mismatch`，task_id `auto:policy_election_mismatch:<政見 id>`）有五個來源，任一命中就開題：`by_date`（提出日期晚於投票日且當事人該屆沒當選）、`by_jev`（系統 AI 判斷把握 ≥0.8 覺得屆別比較像另一屆）、`by_future`（任內施政掛在還沒投票的選舉）、`by_no_candidacy`（競選承諾掛的那屆沒有參選紀錄）、`by_not_elected`（任內施政掛的那屆沒當選）。
 

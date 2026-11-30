@@ -1,5 +1,5 @@
 /**
- * 屆別不符臂收緊（20261130150000）：AI 判斷（by_jev）來源加「主要出處是公報、公報年份＝所掛屆別就不開題」。
+ * 屆別不符臂收緊（20261130175000）：AI 判斷（by_jev）來源加「主要出處是公報、公報年份＝所掛屆別就不開題」。
  *
  * PGlite 載入真的 migration 本體（舊版 20261011380000 與新版整表函式、按鍵版各取一次）：
  *  - 來源年份＝所掛屆別 → 新版不開題（舊版開題＝重現問題）
@@ -13,7 +13,7 @@ import { PGlite } from "npm:@electric-sql/pglite@0.2.17";
 import { fnText, readMig } from "./arms-pglite.ts";
 
 const OLD_MIG = "20261011380000_mismatch_candidacy_sources.sql";
-const NEW_MIG = "20261130150000_mismatch_arm_tighten.sql";
+const NEW_MIG = "20261130175000_mismatch_arm_tighten.sql";
 
 const SCHEMA = `
 CREATE TABLE politicians (id UUID PRIMARY KEY, name TEXT, region TEXT, merged_into UUID);

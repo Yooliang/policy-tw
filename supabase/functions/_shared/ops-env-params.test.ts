@@ -155,6 +155,7 @@ const NOT_REDIRECTED: Record<string, string> = {
   "jp-system-one": "日本站（policy_jp）的系統票，只有 pg_cron 打（policy-jp-system-one-precheck-10min），代理不打",
   "jp-news-fetch": "日本站（policy_jp）的新聞線（收日本的公開 RSS、篩出突發選舉的線索），只有 pg_cron 打（policy-jp-news-fetch-hourly），代理不打",
   "strong-adjudicate": "維護者專用（主控台打，Firebase ID Token）與持 STRONG_LANE_KEY 的執行者（VM 腳本）直接打 Supabase，不經正見.tw 的 Worker",
+  "official-doc-ingest": "官方文件逐頁文字灌入（policy-ops 上傳端直接打 Supabase，只收 service role，沒有排程），不對外、不是代理協議",
 };
 
 Deno.test("API_ONLY／API_ALSO_PAGE 與 supabase/functions 目錄對照：每支函式都明確分類，名單裡沒有不存在的端點", async () => {
