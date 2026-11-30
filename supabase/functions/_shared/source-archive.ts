@@ -12,6 +12,10 @@
  *     永不放棄（最長每天試一次）；不動協議、不動交件路徑、代理完全感覺不到。
  *
  * 文件類別的網域清單跟 SQL source_doc_kind()（migration 20261005000347）一致，source-archive.test.ts 盯。
+ *
+ * 當選者官網（2026-12-01，20261130231000）也由同一支排程存，但是**另一條佇列、另一份名額**（official_websites 表，
+ * 每輪最多 N 個，N＝Edge secret OFFICIAL_SITE_ARCHIVE_PER_ROUND，沒設＝0＝完全不查那張表），公報每輪筆數照舊。
+ * 兩條同時跑、各算各的件數與時間；任一條撞到 429，兩條都不再領新的。
  */
 
 export type DocKind = "election_bulletin" | "election_notice";
@@ -187,6 +191,11 @@ export interface RoundReport {
   error?: string;
 }
 
+export interface ArchiveRoundResult {
+  reports: RoundReport[];
+  stoppedBy: "done" | "max_items" | "time" | "rate_limited";
+}
+
 /**
  * 一輪存檔：一次領一筆、存完寫回、再領下一筆，直到件數或時間用完。
  *   - 一次只領一筆：領了沒做完的會被 30 分鐘租約卡住，所以不預先多領。
@@ -200,18 +209,28 @@ export async function runArchiveRound(deps: {
   now: () => Date;
   maxItems: number;
   timeBudgetMs: number;
-}): Promise<{ reports: RoundReport[]; stoppedBy: "done" | "max_items" | "time" | "rate_limited" }> {
+  /** 領到的網址送不送存檔；沒給＝只收選舉公報／選委會公告 */
+  accepts?: (url: string) => boolean;
+  /** 不送時寫進 archive_error 的說明 */
+  rejectMessage?: string;
+  /** 另一條佇列撞到 429 了沒；true 就不再領新的 */
+  halted?: () => boolean;
+  /** 本條撞到 429 時呼叫 */
+  onRateLimited?: () => void;
+}): Promise<ArchiveRoundResult> {
   const started = deps.now().getTime();
   const reports: RoundReport[] = [];
+  const accepts = deps.accepts ?? ((url: string) => docKindOf(url) !== null);
   while (true) {
+    if (deps.halted?.()) return { reports, stoppedBy: "rate_limited" };
     if (reports.length >= deps.maxItems) return { reports, stoppedBy: "max_items" };
     if (deps.now().getTime() - started >= deps.timeBudgetMs) return { reports, stoppedBy: "time" };
     const row = await deps.claim();
     if (!row) return { reports, stoppedBy: "done" };
 
     const retryAt = (attempts: number) => new Date(deps.now().getTime() + retryDelayMinutes(attempts) * 60_000).toISOString();
-    if (!docKindOf(row.url)) {
-      const error = "網址不屬於選舉公報／選委會公告（SQL 與程式的判斷不一致），未送存檔";
+    if (!accepts(row.url)) {
+      const error = deps.rejectMessage ?? "網址不屬於選舉公報／選委會公告（SQL 與程式的判斷不一致），未送存檔";
       await deps.update(row.id, { archive_error: error, archive_next_at: retryAt(row.archive_attempts) });
       reports.push({ id: row.id, url: row.url, ok: false, error });
       continue;
@@ -225,6 +244,45 @@ export async function runArchiveRound(deps: {
     }
     await deps.update(row.id, { archive_error: out.error, archive_next_at: retryAt(row.archive_attempts) });
     reports.push({ id: row.id, url: row.url, ok: false, error: out.error });
-    if (out.rateLimited) return { reports, stoppedBy: "rate_limited" };
+    if (out.rateLimited) {
+      deps.onRateLimited?.();
+      return { reports, stoppedBy: "rate_limited" };
+    }
   }
+}
+
+/** 官網每輪名額的上限：Wayback 匿名存檔每分鐘只收幾次，公報已經佔 4 個 */
+export const OFFICIAL_SITE_ARCHIVE_MAX_PER_ROUND = 3;
+
+/** Edge secret OFFICIAL_SITE_ARCHIVE_PER_ROUND → 每輪官網名額；沒設、不是非負整數一律 0（關），超過上限取上限 */
+export function officialSiteArchiveQuota(raw: string | null | undefined): number {
+  const text = (raw ?? "").trim();
+  if (!/^\d+$/.test(text)) return 0;
+  return Math.min(Number(text), OFFICIAL_SITE_ARCHIVE_MAX_PER_ROUND);
+}
+
+type LaneDeps = Parameters<typeof runArchiveRound>[0];
+
+/**
+ * 一次排程要跑的全部：公報佇列照舊；有給官網佇列（名額 > 0）就同時跑第二條。
+ * 官網那一條出錯不影響公報（錯誤放在 official.error）；公報出錯照舊往外丟，但先等官網那條收尾。
+ */
+export async function runArchiveLanes(
+  bulletin: LaneDeps,
+  official: LaneDeps | null,
+): Promise<{ bulletin: ArchiveRoundResult; official: (ArchiveRoundResult & { error?: string }) | null }> {
+  if (!official || official.maxItems <= 0) return { bulletin: await runArchiveRound(bulletin), official: null };
+  let rateLimited = false;
+  const shared = { halted: () => rateLimited, onRateLimited: () => { rateLimited = true; } };
+  const [b, o] = await Promise.allSettled([
+    runArchiveRound({ ...bulletin, ...shared }),
+    runArchiveRound({ ...official, ...shared }),
+  ]);
+  if (b.status === "rejected") throw b.reason;
+  return {
+    bulletin: b.value,
+    official: o.status === "fulfilled"
+      ? o.value
+      : { reports: [], stoppedBy: "done", error: o.reason instanceof Error ? o.reason.message : String(o.reason) },
+  };
 }

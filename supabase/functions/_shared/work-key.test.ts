@@ -100,6 +100,7 @@ const SAMPLES: Array<[string, string, string]> = [
   ["lineage_stances", `auto:lineage_stance_missing:${LIN}:0123abcd`, `auto:lineage_stance_missing:${LIN}`],
   ["lineage_events", `auto:lineage_event_missing:${LIN}:89abcdef`, `auto:lineage_event_missing:${LIN}`],
   ["progress_year", `auto:progress_year_check:${POL}:2023`, `auto:progress_year_check:${POL}:2023`],
+  ["official_website", `auto:official_website_missing:${P1}`, `auto:official_website_missing:${P1}`],
   ["dup", `auto:duplicate_politician:${P1}|${P2}`, `auto:duplicate_politician:${P1}|${P2}`],
   ["placeholder_politicians", `auto:placeholder_politician:${P1}`, `auto:placeholder_politician:${P1}`],
   ["raw:candidacy_source_missing", "auto:candidacy_source_missing:9164", "auto:candidacy_source_missing:9164"],

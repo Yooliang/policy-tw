@@ -14,6 +14,7 @@ import { DISTRICT_SEAT_KINDS, DISTRICT_SEAT_TYPES, MAX_DISTRICTS_PER_SUBMISSION,
 import { MAX_RESULTS_PER_SUBMISSION } from "./election-results.ts";
 import { MAX_CAND_NUMBERS_PER_SUBMISSION } from "./cand-numbers.ts";
 import { CEC_ROSTER_URL_RE } from "./cec-roster.ts";
+import { checkOfficialSiteUrl } from "./official-website.ts";
 import { charLength, DEADLINE_YEAR_MAX, DEADLINE_YEAR_MIN, isRealDate, POLICY_ELEMENT_KINDS, POLICY_ELEMENT_LOCATOR_MAX, POLICY_ELEMENT_TEXT_MAX } from "./policy-elements.ts";
 import {
   HANDOVER_TYPES, isOfficialUrl, isUnreadableSocial, LINEAGE_LEVELS, LINEAGE_MAX_POLICIES, LINEAGE_NOTE_MAX, LINEAGE_NOTE_MIN,
@@ -41,12 +42,13 @@ export const isTaskIdShape = (v: unknown): boolean =>
 // election_results（整批補已投票選舉的結果，2026-10-06）：同樣四處一起加
 // cand_numbers（整批補號次，2026-10-30，#781）：同樣四處一起加
 // reassign_candidacy（同名人物接錯、參選紀錄改掛，2026-10-06）：同樣四處一起加
+// official_website（當選者官網，2026-12-01）：同樣四處一起加；收哪些網址看 official-website.ts
 /** 查做了沒的三種判定（2026-11-30） */
 export const PROGRESS_VERDICTS = ["has_progress", "no_public_progress", "document_unreadable"] as const;
-export const CONTRIBUTION_TYPES = ["politician", "candidacy", "policy", "policy_progress", "correction", "task_suggestion", "no_change", "adjudication", "question_answer", "removal", "roster_check", "merge_politician", "district_seats", "policy_elements", "lineage", "lineage_participants", "lineage_handover", "lineage_link", "party_info", "election_results", "reassign_candidacy", "regional_stat", "cand_numbers", "policy_subtopics", "lineage_status", "lineage_stance", "lineage_event"] as const;
+export const CONTRIBUTION_TYPES = ["politician", "candidacy", "policy", "policy_progress", "correction", "task_suggestion", "no_change", "adjudication", "question_answer", "removal", "roster_check", "merge_politician", "district_seats", "policy_elements", "lineage", "lineage_participants", "lineage_handover", "lineage_link", "party_info", "election_results", "reassign_candidacy", "regional_stat", "cand_numbers", "policy_subtopics", "lineage_status", "lineage_stance", "lineage_event", "official_website"] as const;
 // 2026-09-18 補上 policy_validity／election_result_missing／candidate_status_stale：這三種早就在派（自動缺口），
 // 清單卻沒跟上，代理用 task_suggestion 提議這三種任務會被擋下來。資料庫的 task_type 是 TEXT、沒有限制，照樣寫得進去。
-export const TASK_TYPES = ["policy_missing", "profile_gap", "policy_source_missing", "progress_stale", "candidacy_source_missing", "audit", "adjudicate", "question", "roster_check", "news_sweep", "fix_disputed", "policy_election_missing", "policy_validity", "election_result_missing", "candidate_status_stale", "duplicate_politician", "duplicate_policy", "not_running_recheck", "legacy_audit", "policy_election_mismatch", "source_mismatch", "term_policy_missing", "profile_detail_gap", "district_seats_missing", "policy_elements_missing", "deadline_due", "lineage_candidate", "handover_missing", "lineage_roles_missing", "lineage_link_candidate", "placeholder_politician", "party_info_missing", "election_results_missing", "candidacy_owner_mismatch", "regional_stat_missing", "avatar_choice", "region_mismatch", "other", "issue_too_broad", "lineage_status_stale", "lineage_stance_missing", "lineage_event_missing", "progress_year_check"] as const;
+export const TASK_TYPES = ["policy_missing", "profile_gap", "policy_source_missing", "progress_stale", "candidacy_source_missing", "audit", "adjudicate", "question", "roster_check", "news_sweep", "fix_disputed", "policy_election_missing", "policy_validity", "election_result_missing", "candidate_status_stale", "duplicate_politician", "duplicate_policy", "not_running_recheck", "legacy_audit", "policy_election_mismatch", "source_mismatch", "term_policy_missing", "profile_detail_gap", "district_seats_missing", "policy_elements_missing", "deadline_due", "lineage_candidate", "handover_missing", "lineage_roles_missing", "lineage_link_candidate", "placeholder_politician", "party_info_missing", "election_results_missing", "candidacy_owner_mismatch", "regional_stat_missing", "avatar_choice", "region_mismatch", "other", "issue_too_broad", "lineage_status_stale", "lineage_stance_missing", "lineage_event_missing", "progress_year_check", "official_website_missing"] as const;
 
 /**
  * 地方基本統計（issue #508）：縣市與鄉鎮市區的人口、面積、總預算歲出、65 歲以上比例。
@@ -884,6 +886,14 @@ function validatePayload(type: ContributionType, p: Obj, push: (path: string, me
       if (p.note !== undefined && !isStr(p.note, 1, 2000)) push("payload.note", "要是非空字串（沒放進 items 的是哪幾位、為什麼）");
       break;
     }
+    case "official_website": {
+      // 當選者官網（2026-12-01）：一筆一位一個網址；社群、入口、新聞、政府網站不收（清單在 official-website.ts）
+      if (!isUuid(p.politician_id)) push("payload.politician_id", "politician_id 必填：任務 target.politician_id 那一位的 uuid");
+      const site = checkOfficialSiteUrl(p.url);
+      if (!site.ok) push("payload.url", site.message);
+      if (!isStr(p.note, 10, 1000)) push("payload.note", "說明必填（10～1000 字）：憑什麼認定這是本人的官方網站（哪一頁寫到、網站上哪裡寫是本人或服務處）");
+      break;
+    }
     case "reassign_candidacy": {
       // 同名人物接錯（2026-10-06）：一筆參選紀錄改掛到既有的另一位（to_politician_id）或新建一位（new_politician）。
       // 分辨根據是這一型的核心：evidence 寫出處上這一筆的出生年／推薦政黨／選舉區（至少一項），reason 寫憑什麼分辨。
@@ -1206,6 +1216,12 @@ function validateContributionRequestInner(body: unknown, rosterCap: number, bund
     if (raw.contribution_type === "party_info" && Array.isArray(sourceUrls)) {
       (sourceUrls as unknown[]).forEach((u, i) => {
         if (typeof u === "string" && isUnreadableSocial(u)) push(`source_urls[${i}]`, "臉書、IG、Threads 讀不到（驗證者與系統都打不開），不算出處：請改附內政部政黨資訊網、政黨官網的公告或報導的網址");
+      });
+    }
+    // 當選者官網（2026-12-01）：出處同樣不收臉書、IG、Threads（打不開，驗證者核對不了）
+    if (raw.contribution_type === "official_website" && Array.isArray(sourceUrls)) {
+      (sourceUrls as unknown[]).forEach((u, i) => {
+        if (typeof u === "string" && isUnreadableSocial(u)) push(`source_urls[${i}]`, "臉書、IG、Threads 讀不到（驗證者與系統都打不開），不算出處：請改附官網本身、選舉公報、官方紀錄或報導的網址");
       });
     }
     // 出處等級與「本人來源」的認定根據（選填，#347 第二階段 A，協議 1.62.0）：跟 source_urls 同一層。

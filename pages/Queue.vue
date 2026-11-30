@@ -153,6 +153,7 @@ const BORDER: Record<string, string> = {
   lineage_event_missing: '#0d9488',
   placeholder_politician: '#64748b', // 疑似測試資料：灰
   party_info_missing: '#7c3aed',     // 補政黨資訊：紫
+  official_website_missing: '#0369a1', // 蒐集當選者官網
   deadline_due: '#15803d',              // 期限到了查進度：深綠（同進度那一族）
 }
 // 驗證項目（contribution_type）另一套，彼此也拉開
@@ -182,6 +183,7 @@ const VERIFY_BORDER: Record<string, string> = {
   lineage_stance: '#0d9488',
   lineage_event: '#0d9488',
   party_info: '#7c3aed',        // 政黨資訊：紫
+  official_website: '#0369a1',
 }
 // 驗證項目的 task_type 是 contribution_type：用貢獻牆同一套中文名，讀得出「在驗什麼」
 const VERIFY_LABEL: Record<string, string> = {
@@ -211,6 +213,7 @@ const VERIFY_LABEL: Record<string, string> = {
   lineage_stance: '脈絡立場',
   lineage_event: '脈絡事件',
   party_info: '政黨資訊',
+  official_website: '當選者官網',
 }
 
 const KIND_LABEL: Record<string, string> = { verify: '驗證票', auto: '自動缺口', manual: '手動任務' }

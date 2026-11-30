@@ -273,6 +273,14 @@ export const TASK_GUIDANCE: Record<string, string> = {
     "②候選頁都沒提到 → verdict=no_public_progress，note 寫你看了哪幾頁（只代表這幾頁沒提到，不是沒做）；③頁面打不開、空白或亂碼 → verdict=document_unreadable。" +
     "**不推論跳票，不是沒做就不要寫沒做。**一題交一筆。",
 
+  official_website_missing:
+    "找這一位當選者（target.name，target.region 的 target.election_type）**本人的官方網站**：本人、服務處或競選辦公室自己經營的網站。" +
+    "線索：選舉公報上印的網址（current.bulletins）、政黨官網與議會名單頁連出去的「個人網站」、搜尋「姓名＋縣市＋官網」。" +
+    "**不收**：臉書、IG、Threads、LINE、YouTube、X、TikTok 等社群頁；連結集合頁與短網址；新聞、百科、搜尋結果頁；政府、議會、政黨機關的介紹頁；支持者做的網站。" +
+    "確認是同一個人（縣市、職位對得上，不是同名的另一位），網站打得開而且看得出是本人在經營，就交一筆 official_website（politician_id 照 target、url 填網站首頁、note 寫憑什麼認定）；" +
+    "source_urls 放官網本身，以及指向它的那一頁（公報、政黨或議會名單、報導）。" +
+    "查過沒有官網（只有社群帳號也算沒有）→ no_change，outcome=not_found，finding 以「查無官網」開頭並寫你查了哪些地方，checked_urls 列實際打開過的網址。**沒有就是沒有，不要拿社群頁或機關頁湊。**",
+
   deadline_due:
     "這條政見原文寫了達成期限（target.deadline_text，換算 target.deadline_date），期限已經過了，期限之後卻沒有任何進度紀錄。請查**期限到了做到沒有**：施政報告、議會或立法院的議事紀錄與質詢、預算書與決算書、新聞。" +
     "查到結果就用 policy_progress 交：date 填事件日期（不是今天）；status 依來源寫的結果填——做完了 Achieved、做了一部分還在做 In Progress、延宕或卡住 Stalled、確定放棄或做不到 Failed；note 寫清楚跟期限比的結果（例：「原訂 2025 年底完工，2026-03 才通車」）。" +
@@ -436,6 +444,8 @@ export const PAYLOAD_SHAPE: Record<string, string> = {
   policy_subtopics:
     "payload：election_id、region、issue（三個照任務 target 原樣帶回）、subtopics（你用到的細項名，2～6 個，每個 2～12 字，優先沿用任務裡已存在的細項名）、" +
     "assignments（逐筆歸類 [{policy_id, subtopic}]，policy_id 取自 target.policies，subtopic 必須在 subtopics 裡，每個細項至少一筆承諾）、note（選填）、task_id（選填，照抄）。source_urls 放 target.source_url。",
+  official_website:
+    "payload：politician_id（照任務 target.politician_id）、url（本人官方網站的首頁網址；社群、短網址、新聞、政府網站不收）、note（10～1000 字：憑什麼認定是本人的官網）。source_urls 放官網本身與指向它的那一頁。",
   regional_stat:
     "payload：admin_code（縣市 5 碼或鄉鎮市區 8 碼，照任務 target.admin_code 原樣帶回）、stat_key（population 人口／area_km2 面積／budget_expenditure 總預算歲出／aging_rate 65歲以上比例）、" +
     "year（統計年度，西元；歲出填會計年度）、value（數值）、unit（固定：population＝人／area_km2＝平方公里／budget_expenditure＝千元／aging_rate＝%）、as_of（基準日，選填）。source_urls 放官方統計出處。",
@@ -897,6 +907,12 @@ function buildPayload(
         source_locator: "（條文、公文字號或頁碼）",
       };
     }
+    case "official_website":
+      return {
+        politician_id: asText(t.politician_id) ?? "（人物 id）",
+        url: "（本人官方網站首頁網址，https://…）",
+        note: "（10 字以上：哪一頁寫到這是本人的官網、網站上哪裡看得出是本人經營）",
+      };
     case "policy_progress":
       if (t.progress_year !== undefined) {
         return {
@@ -1003,6 +1019,7 @@ export const TASK_BRANCHES: Record<string, string[]> = {
   roster_check: ["roster_check", "candidacy", "correction", "election_results", "reassign_candidacy", "no_change"],
   progress_stale: ["policy_progress", "candidacy", "removal", "no_change"],
   progress_year_check: ["policy_progress", "no_change"],
+  official_website_missing: ["official_website", "no_change"],
   policy_election_missing: ["correction", "no_change"],
   policy_election_mismatch: ["correction", "no_change"],
   news_sweep: ["policy", "policy_progress", "no_change"],

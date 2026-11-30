@@ -390,6 +390,12 @@ export function summarizeContribution(input: SummaryInput): ContributionSummary 
       targetName = null;
       break;
     }
+    case "official_website": {
+      // 當選者官網（2026-12-01）：誰、哪個網址
+      summary = `登記「${politicianName(p.politician_id)}」的官網：${str(p.url)}`;
+      targetName = find(lk.politicians, p.politician_id) || null;
+      break;
+    }
     case "regional_stat": {
       // 地方基本統計（#508）：讀者要看得出補了哪個地區、哪個指標、哪個年度的值
       const key = str(p.stat_key) as RegionalStatKey;
