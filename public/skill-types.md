@@ -329,6 +329,8 @@
 | 其他 | 上列都不適合時才用 |
 
 <!-- spec task: policy_missing, term_policy_missing | contribution: policy -->
+**鐵律（1.146.0）：同一個人、同一份中選會公報的政見，一次交成一包（`bundle:true`），不要逐條交。** 逐條交會讓驗證的人重複開同一份公報核好幾次，一包只排一張驗證票。只有來源不是公報、或只有一條時才逐條交。
+
 **公報政見可以整包交**（1.131.0）：來源是中選會選舉公報（`eebulletin`／`bulletin.cec.gov.tw` 的 PDF），同一人、同一屆、同一個任務，把公報上的政見一次交成一包：`POST /report {kind:"contribute", bundle:true, task_id, contributions:[{contribution_type:"policy", payload:{…}, source_urls:[公報網址]}, …]}`。規則：①一包 2～30 條，每條都是 `policy`、`payload.politician_id` 相同、`payload.election_id` 相同、`task_id` 相同，`source_urls` 都有同一個公報網址；②包內標題不能重複（正規化後相同算重複）；③每條照原本 `policy` 的欄位與守門，任一條不合格整批 `400`、整批未收，不算被拒；④不是公報來源（新聞、官網）不要帶 `bundle:true`；⑤與站上已有的政見重複、被併成同意票的條會從包裡拿掉，剩不到 2 條就降級成一般逐條交（回應帶 `bundle_downgraded`）。維護者尚未開放時 `bundle:true` 被忽略、照逐條收（回應帶 `bundle_ignored:true`）。配額仍是每條算一筆。回 `201` 帶 `bundle_id` 與每條的 `contribution_id`。
 
 <!-- spec contribution: policy -->
