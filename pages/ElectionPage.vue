@@ -54,7 +54,7 @@ import { compareRegionName, normalizeRegionName, sameRegionName } from '../lib/r
 import { comparePerson, comparePersonName } from '../lib/person-name'
 import { inTownship, townshipOfSubRegion } from '../lib/election-townships'
 import { cachedCountMap, cachedCountySet, cachedTownSet, cachedVillageSet, chipOptions, countyPopulatedSet, resolvePopulated, type ChipCountCache } from '../lib/chip-options'
-import { listByBallotNo, listByCountyBallot } from '../lib/ballot-number'
+import { listByBallotNo, listByCountyBallot, orderPresidentTickets } from '../lib/ballot-number'
 import type { RouteLocationRaw } from 'vue-router'
 import SwipeTabStrip from '../components/SwipeTabStrip.vue'
 import { useSwipeTabs, adjacentPanelClass } from '../composables/useSwipeTabs'
@@ -518,15 +518,9 @@ const filteredPoliticians = computed(() => {
   return sortPoliticians(result)
 })
 
-// 總統副總統是全國一組：不受縣市、鄉鎮篩選
+// 總統副總統是全國一組：不受縣市、鄉鎮篩選。同一組相鄰、號次小的在前、正位在副位前（lib/ballot-number.ts）
 const presidentPoliticians = computed(() =>
-  sortPoliticians(electionPoliticians.value.map(withCurrentElectionData).filter(c => getElectionType(c) === ElectionType.PRESIDENT))
-    .sort((a, b) => {
-      // 總統候選人排在副總統候選人前面
-      const aIsVice = a.position?.includes('副') ? 1 : 0
-      const bIsVice = b.position?.includes('副') ? 1 : 0
-      return aIsVice - bIsVice
-    })
+  orderPresidentTickets(sortPoliticians(electionPoliticians.value.map(withCurrentElectionData).filter(c => getElectionType(c) === ElectionType.PRESIDENT)))
 )
 const legislatorPoliticians = computed(() => {
   let result = electionPoliticians.value.map(withCurrentElectionData).filter(c => getElectionType(c) === ElectionType.LEGISLATOR)

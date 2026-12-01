@@ -65,6 +65,16 @@ export function orderByBallotNo<T>(
   return out
 }
 
+/**
+ * 總統副總統清單：同一組（同號次）相鄰，組號小的在前，組內正位在副位前。
+ * 沒有號次的排在有號次的後面，仍是正位在前；其餘並列的維持傳進來的順序（穩定排序）。
+ * 正副看參選職位有沒有「副」（跟政見 PK 認副手的方式一樣，lib/policy-compare.ts）。
+ */
+export function orderPresidentTickets<T extends { candNo?: unknown; position?: string }>(list: readonly T[]): T[] {
+  const viceRank = (p: T) => (p.position?.includes('副') ? 1 : 0)
+  return [...list].sort((a, b) => compareBallotNo(a.candNo, b.candNo) || viceRank(a) - viceRank(b))
+}
+
 /** 候選人清單用：「同一場」＝同職位同選區（lib/policy-compare.ts 的 pkGroupLabel，政見 PK 分組也是它） */
 export function orderPeopleByBallotNo<T extends ComparePerson>(list: readonly T[]): T[] {
   return orderByBallotNo(list, {

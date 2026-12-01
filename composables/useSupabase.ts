@@ -37,6 +37,8 @@ import { countsStateFromPoliticians, rawPageHasCounts } from '../lib/policy-coun
 import { mapRegionalStat, type RawRegionalStat, type RegionalStat } from '../lib/regional-stats'
 import { stageRowsFromCategory, type RegionalDataSet } from '../lib/regional-overview'
 import type { IncumbentRow } from '../lib/incumbents'
+import { displayElectionShortName } from '../lib/election-wording'
+import { withOfficePosition } from '../lib/politician-office'
 
 // Cache key prefix (used for in-memory tracking only, no IndexedDB)
 const CACHE_KEY_PREFIX_ELECTION = 'politicians_election_'
@@ -256,7 +258,11 @@ function mapElection(row: RawElection): Election {
     electionKey: row.election_key,
     ...(row.election_reason ? { electionReason: row.election_reason } : {}),
     name: row.name,
-    shortName: row.short_name,
+    shortName: displayElectionShortName({
+      types: row.election_types || row.types || [],
+      electionDate: row.election_date,
+      electionReason: row.election_reason ?? undefined,
+    }, row.short_name),
     startDate: row.start_date,
     endDate: row.end_date,
     electionDate: row.election_date,
@@ -322,7 +328,7 @@ export function mapPolitician(row: RawPolitician): Politician {
     // New: election-specific data array
     elections,
     // 現任公職（視圖 politicians_with_elections 從任期表 politician_offices 帶出來：已就任而且卸任日為空；#345 第二階段 A 起讀任期表，之前是舊視圖 politician_offices_derived）；職稱只能從這裡來，不要用 position 充當（2026-10-04）
-    offices: (row.offices || []).map((o) => ({
+    offices: (row.offices || []).map((o) => withOfficePosition({
       electionId: o.electionId,
       ...(o.electionDate ? { electionDate: o.electionDate } : {}),
       electionType: o.electionType || undefined,
@@ -330,7 +336,7 @@ export function mapPolitician(row: RawPolitician): Politician {
       subRegion: o.subRegion || undefined,
       village: o.village || undefined,
       termEnd: o.termEnd || undefined,
-    })),
+    }, elections)),
   }
 }
 

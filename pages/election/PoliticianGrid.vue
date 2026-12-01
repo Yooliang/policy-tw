@@ -14,6 +14,7 @@ import { ballotLabel } from '../../lib/ballot-number'
 import { politicianLink } from '../../lib/politician-focus'
 import { FOCUS_ON } from '../../lib/politician-focus-flag'
 import { isElectionVoted } from '../../lib/policy-stage'
+import { cardAreaText } from '../../lib/election-area'
 
 // 根元素的 id（頁內錨點，人物頁麵包屑連到這裡）由呼叫端當 attribute 傳進來；scroll-mt-20 讓錨點捲到時不被置頂的導覽列蓋住
 const props = defineProps<{
@@ -50,11 +51,24 @@ const { elections } = useSupabase()
  * 大張直式人像、名字＋號次＋政黨＋選區。欄數跟著版面寬度走（09-29 維護者）：右側有「鄉鎮市區」篩選欄時主欄只剩 2/3 寬 → 四欄，
  * 沒有就全寬 → 六欄，兩種卡片一樣大。預渲染與瀏覽器是同一種卡片（以前預渲染出清單版、掛載後才換，畫面會跳）。
  */
-const portraitSrc = (p: Politician) => getAvatarUrl(p.avatarUrl ?? null, p.name)
-// 2026-10-31：有縮圖就用縮圖＋srcset（卡片寬約 33vw～180px），縮圖載入失敗退回原圖
+// 2026-10-31：有縮圖就用縮圖＋srcset（卡片寬約 33vw～180px），縮圖載入失敗退回原圖；
+// 原圖也壞（2026-12-01：外部圖檔 404，卡片是破圖）退回預設圖
 const brokenThumbs = ref<Set<string>>(new Set())
-const portraitThumb = (p: Politician) => (p.avatarUrl && !brokenThumbs.value.has(p.avatarUrl)) ? thumbFor(p.avatarUrl) : null
-function onPortraitError(p: Politician) { if (p.avatarUrl && portraitThumb(p)) brokenThumbs.value = new Set(brokenThumbs.value).add(p.avatarUrl) }
+const brokenPhotos = ref<Set<string>>(new Set())
+const portraitSrc = (p: Politician) => getAvatarUrl(p.avatarUrl && !brokenPhotos.value.has(p.avatarUrl) ? p.avatarUrl : null, p.name)
+const portraitThumb = (p: Politician) => (p.avatarUrl && !brokenThumbs.value.has(p.avatarUrl) && !brokenPhotos.value.has(p.avatarUrl)) ? thumbFor(p.avatarUrl) : null
+function onPortraitError(p: Politician) {
+  if (!p.avatarUrl) return
+  if (portraitThumb(p)) brokenThumbs.value = new Set(brokenThumbs.value).add(p.avatarUrl)
+  else brokenPhotos.value = new Set(brokenPhotos.value).add(p.avatarUrl)
+}
+// 預渲染的 <img> 可能在掛上 @error 之前就載入失敗了（事件不會重來）：掛載後把已經壞掉的重新指一次 src，讓它再報一次錯
+const root = ref<HTMLElement | null>(null)
+onMounted(() => {
+  root.value?.querySelectorAll('img').forEach((img) => {
+    if (img.complete && img.naturalWidth === 0) img.setAttribute('src', img.getAttribute('src') ?? '')
+  })
+})
 
 /**
  * 分批渲染（2026-10-31 手機效能）：一個職位幾百人時整批掛 DOM 會卡好幾秒。手機先畫第一屏（INITIAL 張），
@@ -141,14 +155,8 @@ const shouldShowSubRegion = (status?: CandidacyStatus) => {
 const hasSubArea = (politician: Politician): boolean =>
   politician.electionType !== '縣市長' && !!(politician.subRegion || politician.village) && shouldShowSubRegion(politician.candidacyStatus)
 
-const formatArea = (politician: Politician): string | null => {
-  const parts = [politician.region]
-  if (hasSubArea(politician)) {
-    parts.push(formatSubRegion(politician) ?? '')
-  }
-  const out = parts.filter(Boolean).join(' ')
-  return out || null
-}
+const formatArea = (politician: Politician): string | null =>
+  cardAreaText(politician.electionType, politician.region, hasSubArea(politician) ? formatSubRegion(politician) : undefined)
 
 // 格式化選區顯示（村里長顯示 "XX區 XX里"）
 const formatSubRegion = (politician: Politician) => {
@@ -174,7 +182,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
 </script>
 
 <template>
-  <div class="mb-12 scroll-mt-20">
+  <div ref="root" class="mb-12 scroll-mt-20">
     <h3 class="text-xl font-bold text-navy-900 mb-3 md:mb-6 flex items-center gap-2 border-l-4 border-blue-500 pl-3 text-left">
       <slot name="icon" /> <span class="min-w-0">{{ title }} ({{ politicians.length }})</span>
     </h3>
