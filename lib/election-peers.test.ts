@@ -5,9 +5,13 @@
  *   3. 頁面只用「整個選區的人物池」算名單，不用全域人物清單
  */
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1'
-import { electionPeers, peerPoolKey } from './election-peers.ts'
+import { electionPeers, electionRecordFor, firstScreenPeerRecord, peerPoolKey, primaryElection, runningRecordOf } from './election-peers.ts'
 import { fetchPeerPool, type PeerRow, type PeerSource } from './election-peers-query.ts'
 import type { CandidacyStatus, Politician, PoliticianElectionData } from '../types.ts'
+
+/** 最新一屆的名單與識別字（舊分頁版看的那一場） */
+const latestPeers = (self: Politician, pool: Politician[]) => electionPeers(self, pool, primaryElection(self))
+const latestKey = (self: Politician | undefined) => peerPoolKey(primaryElection(self))
 
 const rec = (over: Partial<PoliticianElectionData> = {}): PoliticianElectionData =>
   ({ electionId: 2026, electionDate: '2026-11-28', electionType: '縣市長', region: '台中市', candidacyStatus: 'filed', position: '', ...over }) as PoliticianElectionData
@@ -19,13 +23,13 @@ Deno.test('同選區：當選、落選都列，退選與本人、已合併的不
   const self = person('self', status('elected'))
   const merged = { ...person('merged', status('filed')), mergedInto: 'x' }
   const pool = [self, person('lost', status('not_elected')), person('quit', status('withdrawn')), merged, person('run', status('filed'))]
-  assertEquals(electionPeers(self, pool).map((p) => p.id), ['lost', 'run'])
+  assertEquals(latestPeers(self, pool).map((p) => p.id), ['lost', 'run'])
 })
 
 Deno.test('沒有人數上限（2022 台北市議員第06選區本人之外有 26 位）', () => {
   const district = rec({ electionType: '縣市議員', subRegion: '第06選舉區' })
   const pool = Array.from({ length: 27 }, (_, i) => person(`p${i}`, district))
-  assertEquals(electionPeers(pool[0], pool).length, 26)
+  assertEquals(latestPeers(pool[0], pool).length, 26)
 })
 
 Deno.test('不同屆、不同職位、不同選舉區不列；臺與台算同一個地方', () => {
@@ -37,28 +41,59 @@ Deno.test('不同屆、不同職位、不同選舉區不列；臺與台算同一
     person('otherYear', rec({ electionId: 2020, electionType: '立法委員', subRegion: '臺中市第07選區' })),
     person('otherType', rec({ electionId: 2024, electionType: '縣市議員', subRegion: '臺中市第07選區' })),
   ]
-  assertEquals(electionPeers(self, pool).map((p) => p.id), ['same'])
-  assertEquals(peerPoolKey(self), peerPoolKey(same))
+  assertEquals(latestPeers(self, pool).map((p) => p.id), ['same'])
+  assertEquals(latestKey(self), latestKey(same))
 })
 
 Deno.test('村里只有村里長要比：代表紀錄上的村里是從人物欄位補的，不同村里仍是同一區（2022 斗六市代表）', () => {
   const rep = (village?: string) => rec({ electionType: '鄉鎮市民代表', region: '雲林縣', subRegion: '斗六市', village })
   const self = person('self', rep())
   const other = person('other', rep('鎮北里'))
-  assertEquals(electionPeers(self, [self, other]).map((p) => p.id), ['other'])
-  assertEquals(electionPeers(other, [self, other]).map((p) => p.id), ['self'])
-  assertEquals(peerPoolKey(self), peerPoolKey(other))
+  assertEquals(latestPeers(self, [self, other]).map((p) => p.id), ['other'])
+  assertEquals(latestPeers(other, [self, other]).map((p) => p.id), ['self'])
+  assertEquals(latestKey(self), latestKey(other))
   const chief = (village: string) => person(village, rec({ electionType: '村里長', subRegion: '西屯區', village }))
-  assertEquals(electionPeers(chief('何安里'), [chief('何德里')]), [])
+  assertEquals(latestPeers(chief('何安里'), [chief('何德里')]), [])
 })
 
 Deno.test('選區識別字：縣市長看縣市；村里長分村里；沒有縣市或沒在選就沒有', () => {
-  assertEquals(peerPoolKey(person('a', rec({ subRegion: '西屯區' }))), '2026|縣市長|台中市')
-  const village = (v: string) => peerPoolKey(person('v', rec({ electionType: '村里長', subRegion: '西屯區', village: v })))
+  assertEquals(latestKey(person('a', rec({ subRegion: '西屯區' }))), '2026|縣市長|台中市')
+  const village = (v: string) => latestKey(person('v', rec({ electionType: '村里長', subRegion: '西屯區', village: v })))
   assert(village('何安里') !== village('何德里'))
-  assertEquals(peerPoolKey(person('c', rec({ electionType: '總統副總統', region: '全國' }))), null)
-  assertEquals(peerPoolKey(person('q', status('withdrawn'))), null)
-  assertEquals(peerPoolKey(undefined), null)
+  assertEquals(latestKey(person('c', rec({ electionType: '總統副總統', region: '全國' }))), null)
+  assertEquals(latestKey(person('q', status('withdrawn'))), null)
+  assertEquals(latestKey(undefined), null)
+})
+
+const legislator = (over: Partial<PoliticianElectionData> = {}) =>
+  rec({ electionId: 2024, electionDate: '2024-01-13', electionType: '立法委員', subRegion: '台中市第07選區', candidacyStatus: 'not_elected', ...over })
+
+Deno.test('各年度列他那一屆的同選區：屆別、職位、選區都跟著那一年；沒有紀錄或退選就沒有，不退回別屆', () => {
+  const self = person('self', legislator(), rec())
+  const pool = [self, person('then', legislator({ candidacyStatus: 'elected' })), person('now', rec())]
+  const peersIn = (id: number) => electionPeers(self, pool, runningRecordOf(self, id)).map((p) => p.id)
+  assertEquals(peersIn(2024), ['then'])
+  assertEquals(peersIn(2026), ['now'])
+  assertEquals(peersIn(2022), [])
+  assertEquals(peerPoolKey(runningRecordOf(self, 2024)), '2024|立法委員|台中市|台中市第07選區')
+  assertEquals(runningRecordOf(person('q', status('withdrawn')), 2026), undefined)
+  assertEquals(runningRecordOf(self, null), undefined)
+  // 政見頁用的那一支照舊：指定屆沒紀錄退回最新一屆
+  assertEquals(electionRecordFor(self, 2022)?.electionId, 2026)
+  assertEquals(electionRecordFor(self, 2024)?.electionId, 2024)
+})
+
+Deno.test('第一個畫面撈哪一場：年度分頁開著＝預設那一頁那一屆；關著＝最新一屆有在選的', () => {
+  const dateOf = () => undefined
+  const self = person('self', legislator(), rec())
+  assertEquals(firstScreenPeerRecord(self, [], dateOf, true)?.electionId, 2026)
+  // 2026 退選但有政見：預設頁是 2026（沒有名單），不能撈 2024；舊分頁版照舊列 2024
+  const quit = person('quit', legislator(), rec({ candidacyStatus: 'withdrawn' }))
+  assertEquals(firstScreenPeerRecord(quit, [{ electionId: 2026 }], dateOf, true), undefined)
+  assertEquals(firstScreenPeerRecord(quit, [{ electionId: 2026 }], dateOf, false)?.electionId, 2024)
+  // 2026 退選又沒內容：沒有 2026 分頁，預設頁是 2024
+  assertEquals(firstScreenPeerRecord(quit, [], dateOf, true)?.electionId, 2024)
+  assertEquals(firstScreenPeerRecord(undefined, [], dateOf, true), undefined)
 })
 
 function fakeSource(over: Partial<PeerSource<PeerRow>> = {}) {
@@ -112,9 +147,32 @@ Deno.test('撈法：任何一支失敗整個丟錯，不回半份名單', async 
 Deno.test('接線：頁面只用選區人物池算名單；掛載後才撈；快照帶選區識別字', async () => {
   const read = (path: string) => Deno.readTextFile(new URL(path, import.meta.url))
   const page = await read('../pages/PoliticianProfile.vue')
-  assert(/electionPeers\(politician\.value, peerPoolOf\(politician\.value\)\)/.test(page))
-  assert(!/electionPeers\(politician\.value, politicians\.value\)/.test(page))
-  assert(/onMounted\(\(\) => \{ watch\(\(\) => peerPoolKey\(politician\.value\), refreshPeers, \{ immediate: true \}\) \}\)/.test(page))
-  for (const file of ['./ssr/loaders.ts', './ssg/page-data.ts']) assert(/peerPoolKey: /.test(await read(file)), file)
+  assert(/electionPeers\(politician\.value, peerPoolOf\(rec\), rec\)/.test(page))
+  assert(!/electionPeers\(politician\.value, politicians\.value/.test(page))
+  const watchAt = page.indexOf('onMounted(() => { watch(() => peerPoolKey(wantedPeerRecord.value), refreshPeers, { immediate: true }) })')
+  assert(watchAt > 0)
+  // 先認網址停在哪一年才撈名單，否則帶 ?election= 進來會多撈預設那一年
+  const urlReadyAt = page.indexOf('onMounted(() => { urlReady.value = true })')
+  assert(urlReadyAt > 0 && urlReadyAt < watchAt)
+  // 年度分頁版只要打開的那一年
+  assert(page.includes('FOCUS_ON ? runningRecordOf(politician.value, activeYear.value?.electionId) : primaryRecord.value'))
+  for (const file of ['./ssr/loaders.ts', './ssg/page-data.ts']) {
+    const src = await read(file)
+    assert(/peerPoolKey: /.test(src) && /firstScreenPeerRecord\([^\n]*FOCUS_ON\)/.test(src), file)
+  }
   assert(/peerPools\.value = snapshot\.peerPoolKey \?/.test(await read('../composables/useSupabase.ts')))
+})
+
+Deno.test('接線：名單放在各年度裡（政見卡之後、查核履歷之前），年度分頁版沒有同選區分頁', async () => {
+  const read = (path: string) => Deno.readTextFile(new URL(path, import.meta.url))
+  const page = await read('../pages/PoliticianProfile.vue')
+  assert(page.includes('const peers = computed(() => (FOCUS_ON ? [] : peersFor(primaryRecord.value)))'))
+  const panel = page.match(/<PoliticianYearPanel[\s\S]*?<\/PoliticianYearPanel>/)?.[0] ?? ''
+  assert(panel.includes('<ElectionPeersSection v-if="t.peerRecord && t.peers.length > 0"'))
+  assert(page.indexOf('</PoliticianYearPanel>') < page.indexOf('<HistoryPanel'))
+  const yearPanel = await read('../components/PoliticianYearPanel.vue')
+  assert(yearPanel.indexOf('<slot />') > yearPanel.indexOf('<PolicyCard'))
+  // 基本資料分頁不放
+  const profile = page.slice(page.indexOf(`v-show="activeTab === 'profile'"`), page.indexOf('<HistoryPanel'))
+  assertEquals(profile.match(/<ElectionPeersSection/g)?.length, 1, '基本資料之後只剩舊分頁版那一處')
 })

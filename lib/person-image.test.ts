@@ -45,8 +45,10 @@ Deno.test('守門 ①③：人物頁上別人的人像不是 <img>，本人頭�
   const page = read('../pages/PoliticianProfile.vue')
   const tpl = page.slice(page.indexOf('<template>'))
   assertEquals(/<img\b/.test(tpl), false, '人物頁範本不能直接寫 <img>')
-  // 每一個 PoliticianGrid（別人）都要帶 portrait-as-background
-  const grids = tpl.match(/<PoliticianGrid\b[^>]*>/g) ?? []
+  // 每一個 PoliticianGrid（別人）都要帶 portrait-as-background；人物頁的名單經 ElectionPeersSection 畫
+  assertStringIncludes(tpl, '<ElectionPeersSection')
+  assertEquals(/<PoliticianGrid\b/.test(tpl), false, '人物頁的名單一律走 ElectionPeersSection')
+  const grids = read('../components/ElectionPeersSection.vue').match(/<PoliticianGrid\b[^>]*>/g) ?? []
   assert(grids.length >= 1, '找不到 PoliticianGrid')
   for (const g of grids) assertStringIncludes(g, 'portrait-as-background')
   // 本人頭像：Avatar 吃 politician.avatarUrl，Avatar 內部是 <img>
