@@ -710,6 +710,7 @@ usePageHead({
               :class="panelClass(t.tab.key)"
               data-testid="profile-panel-year"
               :tab="t.tab"
+              :tabs="yearTabList"
               :heading="t.heading"
               :policies="t.group.policies"
               :politician="politician"
