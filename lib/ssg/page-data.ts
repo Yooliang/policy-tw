@@ -9,7 +9,7 @@ import { slimRoutePart } from './slim-routes'
 import { trimPolicySources } from '../sources'
 import { isCounty, SPECIAL_MUNICIPALITIES } from '../election-regions'
 import { findElectionBySegment } from '../election-route'
-import { electionPeers } from '../election-peers'
+import { electionPeers, peerPoolKey } from '../election-peers'
 import { positionsToLoad } from '../election-levels'
 import { DIRECTORY_POSITION_TYPES, type DirectoryPerson } from '../township-directory'
 import { sameRegionName } from '../region-name'
@@ -249,7 +249,9 @@ function buildPageSnapshotRaw(to: RouteLocationNormalized, full: DataSnapshot): 
       // 同選區其他候選人（lib/election-peers.ts；邊緣 SSR 的 loadPoliticianPage 算的是同一份）
       const politicians = [...self, ...electionPeers(self[0], full.politicians)]
       const policies = full.policies.filter((p) => String(p.politicianId) === id)
-      return { ...base, politicians, policies }
+      // 名單是從整份資料算的，是完整的：標上選區識別字，瀏覽器端就不用再撈
+      const key = peerPoolKey(self[0])
+      return { ...base, politicians, policies, ...(key ? { peerPoolKey: key } : {}) }
     }
 
     case 'community':

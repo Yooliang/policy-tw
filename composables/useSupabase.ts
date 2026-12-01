@@ -33,6 +33,9 @@ import type { PartyPageData, PartySummary } from '../lib/party-pages'
 import type { PartyRegistry } from '../lib/parties'
 import type { Matrix as PolicyMatrix } from '../lib/md/dataset'
 import type { PolicySummary } from '../lib/policy-summary'
+import { peerPoolKey, primaryElection } from '../lib/election-peers'
+import { fetchPeerPool } from '../lib/election-peers-query'
+import { supabasePeerSource } from '../lib/election-peers-source'
 import { countsStateFromPoliticians, rawPageHasCounts } from '../lib/policy-counts'
 import { mapRegionalStat, type RawRegionalStat, type RegionalStat } from '../lib/regional-stats'
 import { stageRowsFromCategory, type RegionalDataSet } from '../lib/regional-overview'
@@ -807,9 +810,55 @@ async function loadPoliticiansOfPolicies(rows: RawPolicy[]): Promise<void> {
 
 /** 把一批人物併進全域清單，已有的不動 */
 function mergePoliticians(rows: RawPolitician[]): void {
+  mergeMappedPoliticians(rows.map(mapPolitician))
+}
+
+function mergeMappedPoliticians(list: readonly Politician[]): void {
   const seen = new Set(politicians.value.map(p => p.id))
-  const loaded = rows.map(mapPolitician).filter(p => !seen.has(p.id))
+  const loaded = list.filter(p => !seen.has(p.id))
   if (loaded.length > 0) politicians.value = [...politicians.value, ...loaded]
+}
+
+// ── 人物頁的同選區參選人 ──────────────────────────────────────────────────────────────
+/**
+ * 整個選區的參選人（鍵＝lib/election-peers.ts 的 peerPoolKey）。跟全域 politicians 分開存：
+ * 全域清單是「剛好載過誰」，拿它算名單，從哪裡進人物頁就決定看到幾個人。
+ */
+const peerPools = shallowRef<Readonly<Record<string, readonly Politician[]>>>({})
+const peerPoolInflight = new Map<string, Promise<boolean>>()
+
+/** 這個人同選區的完整人物池；還沒撈到就是空的（不拿部分名單充數） */
+function peerPoolOf(self: Politician | null | undefined): Politician[] {
+  const key = peerPoolKey(self)
+  return key ? [...(peerPools.value[key] ?? [])] : []
+}
+
+/**
+ * 撈這個人同選區的參選人；快照帶來的、撈過的選區不重撈（同選區的人之間點來點去只撈一次）。
+ * 回 false＝讀取失敗，由呼叫端在那一塊顯示重試（不進全域錯誤：人物本身是讀得到的）。
+ */
+function loadElectionPeers(self: Politician | null | undefined): Promise<boolean> {
+  const key = peerPoolKey(self)
+  const target = primaryElection(self)
+  if (!key || !target || peerPools.value[key]) return Promise.resolve(true)
+  const flying = peerPoolInflight.get(key)
+  if (flying) return flying
+  const job = (async () => {
+    try {
+      const pool = (await fetchPeerPool(supabasePeerSource(supabase, withTimeoutAndRetry), target)).map(mapPolitician)
+      peerPools.value = { ...peerPools.value, [key]: pool }
+      // 併進全域清單：點進同選區的人時不用再撈一次本人
+      mergeMappedPoliticians(pool)
+      return true
+    } catch (err) {
+      console.warn(`[同選區參選人] ${key} 讀取失敗`, err)
+      return false
+    } finally {
+      peerPoolInflight.delete(key)
+    }
+  })()
+  peerPoolInflight.set(key, job)
+  return job
 }
 
 // ── 選舉頁按人物載入政見 ──────────────────────────────────────────────────────────────
@@ -1265,6 +1314,8 @@ export interface DataSnapshot {
   electoralDistrictAreasPartial?: boolean
   policies: Policy[]
   politicians: Politician[]
+  /** 人物頁的切片：politicians 已含這個選區的所有參選人（值＝lib/election-peers.ts 的 peerPoolKey）。沒給＝沒撈或撈失敗，瀏覽器端要用時自己撈 */
+  peerPoolKey?: string
   discussions: Discussion[]
   stats: DataStats
   verificationSources: VerificationSource[]
@@ -1331,6 +1382,8 @@ export function applyDataSnapshot(snapshot: DataSnapshot): void {
   districtsPartial = snapshot.electoralDistrictAreasPartial === true
   policies.value = snapshot.policies
   politicians.value = snapshot.politicians
+  // 同選區名單：伺服器端與瀏覽器端套同一份快照、算出同一份名單；沒帶就清空（Worker 一個 isolate 連著渲染很多頁）
+  peerPools.value = snapshot.peerPoolKey ? { [snapshot.peerPoolKey]: snapshot.politicians } : {}
   discussions.value = snapshot.discussions
   stats.value = snapshot.stats
   verificationSources.value = snapshot.verificationSources
@@ -1612,6 +1665,8 @@ export function useSupabase() {
     loadPoliciesByIds,
     loadPolicyContext,
     loadPoliticiansByIds,
+    peerPoolOf,
+    loadElectionPeers,
     elections,
     politicians,
     policies,
