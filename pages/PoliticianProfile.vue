@@ -45,7 +45,7 @@ import { isPostElectionStage, stageOfPolicy, taipeiToday } from '../lib/policy-s
 import { isPledge } from '../lib/pledge-origin'
 import { candidacyCrumbs } from '../lib/election-breadcrumbs'
 import { candidacyBadge, candidacyNote, officeTitles, pastTermItems } from '../lib/politician-office'
-import { defaultTabKey, focusFallbackNotice, focusTitle, isYearKey, policiesOfTab, resolveTabKey, tabOfElectionParam, tabQuery, yearTabs, type YearTab } from '../lib/politician-focus'
+import { defaultTabKey, focusFallbackNotice, focusTitle, policiesOfTab, resolveTabKey, tabOfElectionParam, tabQuery, yearTabs, type YearTab } from '../lib/politician-focus'
 import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
@@ -380,6 +380,15 @@ async function refreshPeers(): Promise<void> {
   if (peerPoolKey(wantedPeerRecord.value) === key) peersFailed.value = !ok
 }
 onMounted(() => { watch(() => peerPoolKey(wantedPeerRecord.value), refreshPeers, { immediate: true }) })
+// 年度分頁版的查核履歷放在基本資料分頁最下面，打開那一頁才畫出來（畫出來才撈 history）。
+// 值＝已經打開過基本資料的人物 id：切走分頁留著不重撈，換人重新等打開。伺服器端與第一次繪製恆為空
+const historyFor = ref('')
+onMounted(() => {
+  if (!FOCUS_ON) return
+  watch([activeTab, () => politician.value?.id], ([tab, id]) => {
+    historyFor.value = id && (tab === 'profile' || historyFor.value === id) ? id : ''
+  }, { immediate: true })
+})
 // 網址指定的那一屆沒有分頁：停在預設那一屆，並在分頁列下說明
 const yearNotice = computed(() => (FOCUS_ON && urlReady.value ? focusFallbackNotice(route.query.election, yearTabList.value, politician.value?.elections ?? [], electionDateOf, activeYear.value) : ''))
 // 標題帶屆別只在網址明確指定那一屆時（其餘維持現行標題）
@@ -951,6 +960,8 @@ usePageHead({
                 </div>
               </div>
             </div>
+              <!-- 資料來源與查核履歷（年度分頁版）：整份、不分年度，只放在基本資料最下面 -->
+              <div v-if="FOCUS_ON && historyFor === politician.id" class="mt-8" data-testid="profile-history"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
             </div>
             <!-- 舊分頁版的同選區候選人分頁：用 v-show，非作用中時 HTML 裡仍有每個人的 <a href>（爬蟲走得到） -->
             <div v-if="primaryRecord && peers.length > 0" v-show="activeTab === 'peers'" :class="panelClass('peers')">
@@ -958,8 +969,8 @@ usePageHead({
             </div>
           </div>
 
-          <!-- 資料來源與查核履歷：這個人的資料被誰查過、誰驗過（只在「承諾」「政見」兩個分頁顯示；用 v-show 保留預渲染內容） -->
-          <div v-show="activeTab === 'campaign' || activeTab === 'history' || isYearKey(activeTab)" class="mt-8"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
+          <!-- 舊分頁版的資料來源與查核履歷：這個人的資料被誰查過、誰驗過（只在「承諾」「政見」兩個分頁顯示；用 v-show 保留預渲染內容） -->
+          <div v-if="!FOCUS_ON" v-show="activeTab === 'campaign' || activeTab === 'history'" class="mt-8"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
         </div>
 
       </div>

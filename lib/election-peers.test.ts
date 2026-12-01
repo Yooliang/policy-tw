@@ -163,16 +163,30 @@ Deno.test('接線：頁面只用選區人物池算名單；掛載後才撈；快
   assert(/peerPools\.value = snapshot\.peerPoolKey \?/.test(await read('../composables/useSupabase.ts')))
 })
 
-Deno.test('接線：名單放在各年度裡（政見卡之後、查核履歷之前），年度分頁版沒有同選區分頁', async () => {
+Deno.test('接線：名單放在各年度裡（政見卡之後），年度分頁版沒有同選區分頁', async () => {
   const read = (path: string) => Deno.readTextFile(new URL(path, import.meta.url))
   const page = await read('../pages/PoliticianProfile.vue')
   assert(page.includes('const peers = computed(() => (FOCUS_ON ? [] : peersFor(primaryRecord.value)))'))
   const panel = page.match(/<PoliticianYearPanel[\s\S]*?<\/PoliticianYearPanel>/)?.[0] ?? ''
   assert(panel.includes('<ElectionPeersSection v-if="t.peerRecord && t.peers.length > 0"'))
-  assert(page.indexOf('</PoliticianYearPanel>') < page.indexOf('<HistoryPanel'))
   const yearPanel = await read('../components/PoliticianYearPanel.vue')
   assert(yearPanel.indexOf('<slot />') > yearPanel.indexOf('<PolicyCard'))
-  // 基本資料分頁不放
-  const profile = page.slice(page.indexOf(`v-show="activeTab === 'profile'"`), page.indexOf('<HistoryPanel'))
-  assertEquals(profile.match(/<ElectionPeersSection/g)?.length, 1, '基本資料之後只剩舊分頁版那一處')
+  // 基本資料分頁不放：全頁只有年度裡與舊分頁版兩處
+  assertEquals(page.match(/<ElectionPeersSection/g)?.length, 2)
+})
+
+Deno.test('接線：年度分頁版的查核履歷只在基本資料最下面、打開才撈；舊分頁版照舊在承諾與政見下面', async () => {
+  const page = await Deno.readTextFile(new URL('../pages/PoliticianProfile.vue', import.meta.url))
+  const uses = page.match(/<div[^>]*><HistoryPanel [^>]*\/><\/div>/g) ?? []
+  assertEquals(uses.length, 2)
+  const [focused = '', legacy = ''] = uses
+  assert(focused.includes('v-if="FOCUS_ON && historyFor === politician.id"'))
+  assert(legacy.includes('v-if="!FOCUS_ON" v-show="activeTab === \'campaign\' || activeTab === \'history\'"'))
+  // 年度分頁版那一份在基本資料面板裡面、請 AI 幫忙查之後
+  const profileAt = page.indexOf(`v-show="activeTab === 'profile'"`)
+  const lookupAt = page.indexOf(':id="AI_LOOKUP_SECTION_ID"')
+  const historyAt = page.indexOf(focused)
+  const peersTabAt = page.indexOf(`v-show="activeTab === 'peers'"`)
+  assert(profileAt > 0 && profileAt < lookupAt && lookupAt < historyAt && historyAt < peersTabAt)
+  assert(page.includes("historyFor.value = id && (tab === 'profile' || historyFor.value === id) ? id : ''"))
 })
