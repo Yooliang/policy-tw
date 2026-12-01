@@ -2,7 +2,7 @@
 import { useRouter } from 'vue-router'
 import type { Policy } from '../types'
 
-// 人物頁承諾的表格檢視（卡片／表格切換的另一半）
+// 人物頁承諾的表格檢視（卡片／表格切換的另一半）；只有舊分頁版用，年度分頁一律卡片
 defineProps<{ policies: Policy[] }>()
 const router = useRouter()
 </script>
