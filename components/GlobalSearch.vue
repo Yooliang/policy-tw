@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Search, X, Loader2 } from 'lucide-vue-next'
 import { useGlobalSearch, useGlobalSearchOpen } from '../composables/useGlobalSearch'
 import SearchResults from './SearchResults.vue'
+import { PERSON_ENTRY_KEY } from '../lib/person-entry'
 
 /**
  * 全站搜尋視窗（桌面版頁首的搜尋鈕）。搜尋邏輯與結果列表抽到 useGlobalSearch／SearchResults，
@@ -32,7 +33,8 @@ function close() {
 
 function go(path: string) {
   close()
-  router.push(path)
+  // 搜尋視窗可以開在任何頁上：明確帶「搜尋」，人物頁左欄才不會算成背後那一頁（lib/person-entry.ts）
+  router.push({ path, state: { [PERSON_ENTRY_KEY]: 'search' } })
 }
 </script>
 

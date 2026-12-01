@@ -3,6 +3,7 @@ import ScoreBar from '../ScoreBar.vue'
 import { onPaneShown } from '../../composables/usePane'
 import { hostOf, shortUrlsIn } from '../../lib/url'
 import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { Loader2, AlertCircle, Inbox, ExternalLink, ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { TASK_TYPE_LABEL, taskTypeLabel } from '../../lib/task-labels'
 import { fetchHistory, type HistoryWebRequestReport } from '../../lib/history'
@@ -167,10 +168,11 @@ function contributionIdOf(t: BoardTask): string | null {
   const v = t.target?.contribution_id
   return typeof v === 'string' ? v : null
 }
-function targetLink(t: BoardTask): { href: string; label: string } | null {
+/** person＝連到人物頁，走站內換頁（左欄才認得是從任務清單進去的，lib/person-entry.ts） */
+function targetLink(t: BoardTask): { href: string; label: string; person?: true } | null {
   const target = t.target ?? {}
   if (typeof target.policy_id === 'string') return { href: `/policy/${target.policy_id}`, label: '看政見頁' }
-  if (typeof target.politician_id === 'string') return { href: `/politician/${target.politician_id}`, label: '看人物頁' }
+  if (typeof target.politician_id === 'string') return { href: `/politician/${target.politician_id}`, label: '看人物頁', person: true }
   return null
 }
 /** priority 數字對人沒有意義：3 以上是公民提問那一層，2 是網站請求與裁決，其餘一般（見 _shared/task-admin.ts） */
@@ -261,7 +263,8 @@ defineExpose({ load })
               </ul>
             </div>
             <div v-if="targetLink(t)">
-              <a :href="targetLink(t)!.href" class="text-blue-700 underline underline-offset-2 text-xs font-bold">{{ targetLink(t)!.label }}</a>
+              <RouterLink v-if="targetLink(t)!.person" :to="targetLink(t)!.href" class="text-blue-700 underline underline-offset-2 text-xs font-bold">{{ targetLink(t)!.label }}</RouterLink>
+              <a v-else :href="targetLink(t)!.href" class="text-blue-700 underline underline-offset-2 text-xs font-bold">{{ targetLink(t)!.label }}</a>
             </div>
             <dl class="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
               <template v-if="t.suggested_by"><dt class="text-slate-400">提議者</dt><dd class="text-slate-700 break-words">{{ t.suggested_by }}</dd></template>

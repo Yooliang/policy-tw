@@ -13,6 +13,7 @@ import { onPaneShown } from '../composables/usePane'
 import { activityText, relativeTime } from '../lib/activity'
 import { taskIdLabel } from '../lib/task-id-label'
 import { adjudicatedId, isAdjudication, verdictLabel } from '../lib/adjudication-display'
+import { inSitePersonPath } from '../lib/person-entry'
 import {
   Bot, Loader2, AlertCircle, ExternalLink, ChevronDown, ChevronUp, Milestone, Database, Link as LinkIcon, Inbox, AlertTriangle,
   ThumbsUp, ThumbsDown, HelpCircle,
@@ -360,7 +361,8 @@ usePageHead({
                 </ul>
               </div>
               <div v-if="it.politician_url || it.policy_url || (isAdjudication(it.contribution_type) && adjudicatedId(it.payload))" class="flex flex-wrap gap-3">
-                <a v-if="it.politician_url" :href="it.politician_url" class="text-blue-700 underline underline-offset-2 text-xs font-bold">看政治人物頁{{ it.target_name ? `（${it.target_name}）` : '' }}</a>
+                <RouterLink v-if="inSitePersonPath(it.politician_url)" :to="inSitePersonPath(it.politician_url)!" class="text-blue-700 underline underline-offset-2 text-xs font-bold">看政治人物頁{{ it.target_name ? `（${it.target_name}）` : '' }}</RouterLink>
+                <a v-else-if="it.politician_url" :href="it.politician_url" class="text-blue-700 underline underline-offset-2 text-xs font-bold">看政治人物頁{{ it.target_name ? `（${it.target_name}）` : '' }}</a>
                 <a v-if="it.policy_url" :href="it.policy_url" class="text-blue-700 underline underline-offset-2 text-xs font-bold">看政見頁</a>
                 <RouterLink v-if="isAdjudication(it.contribution_type) && adjudicatedId(it.payload)" :to="`/trace/${adjudicatedId(it.payload)}`" class="text-blue-700 underline underline-offset-2 text-xs font-bold" data-testid="feed-adjudicated-link">看被裁決的原貢獻</RouterLink>
               </div>
