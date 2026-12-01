@@ -5,7 +5,8 @@ import { isMobileViewport } from '../../composables/useMobileShell'
 import { useSupabase } from '../../composables/useSupabase'
 import type { Politician, CandidacyStatus } from '../../types'
 import { pledgeCountOfPolitician } from '../../lib/policy-counts'
-import { Megaphone, Check } from 'lucide-vue-next'
+import { Megaphone, Check, Vote } from 'lucide-vue-next'
+import { isElectedInElection } from '../../lib/candidate-status'
 import { cssUrl } from '../../lib/person-image'
 import { getAvatarUrl } from '../../composables/useAvatar'
 import { thumbFor } from '../../composables/useAvatarThumb'
@@ -122,7 +123,7 @@ const candidateStatusLabel = (status?: CandidacyStatus, withdrawnAfterFiling?: b
     case 'filed': return null  // 已登記標在照片上（勾），不重複標文字
     case 'withdrawn': return withdrawalText(withdrawnAfterFiling)  // 正常不會進到 grid（ElectionPage 已過濾），保底顯示；說法看退選前有沒有登記過（#345 後續）
     case 'considering': return '考慮參選'
-    case 'elected': return '當選'
+    case 'elected': return null  // 當選標在照片右上角，不重複標文字
     case 'not_elected': return '落選'
     default: return null
   }
@@ -133,7 +134,6 @@ const candidateStatusColor = (status?: CandidacyStatus) => {
     case 'filed': return 'bg-emerald-100 text-emerald-700 border-emerald-200'
     case 'withdrawn': return 'bg-slate-100 text-slate-500 border-slate-200'
     case 'considering': return 'bg-amber-100 text-amber-700 border-amber-200'
-    case 'elected': return 'bg-emerald-100 text-emerald-700 border-emerald-200'
     case 'not_elected': return 'bg-red-100 text-red-600 border-red-200'
     default: return ''
   }
@@ -209,17 +209,26 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
             :alt="politician.name" loading="lazy" decoding="async" width="240" height="320" class="w-full h-full object-cover object-top group-hover:scale-105 transition-transform"
             @error="onPortraitError(politician)"
           />
-          <!-- 有號次（名單公告、抽籤後）就顯示「N號」；已登記＝綠色小勾 -->
-          <span
-            v-if="ballotLabel(politician.candNo)"
-            class="absolute top-2 left-2 inline-flex items-center justify-center min-w-[2rem] h-7 px-2 rounded-full bg-navy-900/90 text-white text-sm font-black"
-            :title="ballotLabel(politician.candNo)"
-          >{{ ballotLabel(politician.candNo) }}</span>
-          <span
-            v-else-if="politician.candidacyStatus === 'filed' && !voted"
-            class="absolute top-2 left-2 inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500 text-white"
-            title="已登記"
-          ><Check :size="14" :stroke-width="3" /></span>
+          <!-- 照片上緣一排：左邊號次（或已登記的勾）、右邊「當選」。手機三欄卡片很窄，放不下兩個時「當選」自動換到下一行靠右，不疊在號次上 -->
+          <div class="absolute top-2 left-2 right-0.5 sm:right-2 flex flex-wrap items-center gap-x-0.5 gap-y-1">
+            <!-- 有號次（名單公告、抽籤後）就顯示「N號」；已登記＝綠色小勾 -->
+            <span
+              v-if="ballotLabel(politician.candNo)"
+              class="inline-flex items-center justify-center min-w-[2rem] h-7 px-2 rounded-full bg-navy-900/90 text-white text-sm font-black"
+              :title="ballotLabel(politician.candNo)"
+            >{{ ballotLabel(politician.candNo) }}</span>
+            <span
+              v-else-if="politician.candidacyStatus === 'filed' && !voted"
+              class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500 text-white"
+              title="已登記"
+            ><Check :size="14" :stroke-width="3" /></span>
+            <!-- 這一屆當選：琥珀色小標籤（跟人物頁頂部的參選狀況膠囊同色同圖示）；白框＋陰影讓亮暗照片都看得清楚 -->
+            <span
+              v-if="isElectedInElection(politician.elections, electionId)"
+              class="ml-auto inline-flex items-center sm:gap-1 h-6 sm:h-7 px-[3px] sm:px-2 rounded-full bg-amber-400 text-navy-900 text-[10px] sm:text-xs font-black whitespace-nowrap ring-1 ring-white shadow-md"
+              data-testid="elected-badge"
+            ><Vote class="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5" aria-hidden="true" />當選</span>
+          </div>
           <PartyBadge :party="politician.party" class="absolute bottom-2 right-2" />
         </div>
         <div class="p-3 text-left flex-1">
@@ -228,7 +237,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
             <router-link :to="linkQuery ? `/politician/${politician.id}?${linkQuery}` : politicianLink(politician.id, electionId, FOCUS_ON)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
           </h4>
           <p class="text-xs text-slate-500 mt-0.5">{{ politician.party }}</p>
-          <!-- 已登記以外的參選狀態（可能參選、當選、落選…）照舊文字標；已登記與有號次的已經標在照片上 -->
+          <!-- 已登記、當選以外的參選狀態（可能參選、落選…）照舊文字標；已登記、當選與有號次的已經標在照片上 -->
           <span
             v-if="!ballotLabel(politician.candNo) && candidateStatusLabel(politician.candidacyStatus, politician.withdrawnAfterFiling)"
             :class="`inline-block text-[10px] px-1.5 py-0.5 rounded border font-bold mt-1 ${candidateStatusColor(politician.candidacyStatus)}`"
