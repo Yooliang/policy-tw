@@ -36,7 +36,9 @@ import { personShareImage, personTrackingText, publicImageUrl } from '../lib/seo
 import { electionPeers, primaryElection } from '../lib/election-peers'
 import { ballotLabel, ballotNoOfElection } from '../lib/ballot-number'
 import { electionRegionPath, isCounty } from '../lib/election-regions'
-import { levelCountyLinkGroups, LEVEL_TAB_TYPES } from '../lib/desk-level-groups'
+import { levelCountyLinkGroups, levelTypesOfElection } from '../lib/desk-level-groups'
+import { personHighlight, recordOfElection, viewedElection } from '../lib/person-election-view'
+import { centralElectionName, termTitle } from '../lib/election-wording'
 import { useDeskNav } from '../composables/useDeskNav'
 import { currentElection, taipeiDay } from '../lib/election-list'
 import { electionYearOfDate, newerFirst, segmentOfId } from '../lib/election-route'
@@ -91,8 +93,13 @@ const electedIn = (electionId: number | null) => electionId !== null && politici
 function groupLookupLabel(g: PolicyGroup, scope: LookupScope): string {
   const name = g.electionId !== null ? getElectionById(g.electionId)?.shortName : undefined
   const what = scope === 'tenure' ? '政見' : '承諾'
+  if (g.electionId !== null && officeElectionName(g.electionId)) return `請 AI 補充 ${termTitleOf(g.electionId, what, '')}`
   return name ? `請 AI 補充 ${name}的${what}` : `請 AI 補充最新的${what}`
 }
+/** 中央選舉照本人那一屆的職位稱呼（「2024 立委」）；地方屆回 null，照舊用選舉簡稱（lib/election-wording.ts） */
+const officeTypeIn = (electionId: number) => recordOfElection(politician.value?.elections, electionId)?.electionType
+const officeElectionName = (electionId: number) => centralElectionName(getElectionById(electionId), officeTypeIn(electionId))
+const termTitleOf = (electionId: number, word: string, fallback: string) => termTitle(getElectionById(electionId), officeTypeIn(electionId), word, fallback)
 /** 這個人每一屆參選紀錄各一個段落（新的在上）：空狀態與「還沒有資料的那一屆」的卡片都用它 */
 const personElectionGroups = computed<PolicyGroup[]>(() => {
   const ids = [...new Set((politician.value?.elections ?? []).map(e => e.electionId))]
@@ -290,7 +297,7 @@ function groupPoliciesByElection(list: Policy[], suffix: string, emptyIds: numbe
 
   const groups = orderedKeys.map((id): PolicyGroup => {
     const groupPolicies = [...(byElection.get(id) ?? [])].sort((a, b) => policySortDate(b) - policySortDate(a))
-    const label = id === null ? '未標註屆別' : `${getElectionById(id)?.shortName ?? `${id} 年`}${suffix}`
+    const label = id === null ? '未標註屆別' : termTitleOf(id, suffix, getElectionById(id)?.shortName ?? `${id} 年`)
     return { key: id === null ? 'unlabeled' : String(id), label, electionId: id, policies: groupPolicies }
   })
 
@@ -344,7 +351,7 @@ const yearPanels = computed(() => yearTabList.value.map((tab) => {
   const name = tab.electionId === null ? '' : getElectionById(tab.electionId)?.shortName ?? `${tab.label} 年`
   const group: PolicyGroup = { key: String(tab.electionId), label: null, electionId: tab.electionId, policies: list }
   const scope: LookupScope = tab.word === '政見' ? 'tenure' : 'pledge'
-  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : `${name}${tab.word}` }
+  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name) }
 }))
 const activeYear = computed<YearTab | undefined>(() => yearTabList.value.find((t) => t.key === activeTab.value))
 // 網址指定的那一屆沒有分頁：停在預設那一屆，並在分頁列下說明
@@ -415,7 +422,7 @@ const peerDistrict = computed(() => {
   const rec = primaryRecord.value
   if (!rec) return ''
   const area = rec.electionType === '縣市長' ? rec.region : [rec.region, rec.subRegion, rec.village].filter(Boolean).join(' ')
-  return `${getElectionById(rec.electionId)?.shortName ?? rec.electionId}・${area}・${rec.electionType ?? ''}`
+  return `${officeElectionName(rec.electionId) ?? getElectionById(rec.electionId)?.shortName ?? rec.electionId}・${area}・${rec.electionType ?? ''}`
 })
 
 /**
@@ -427,24 +434,41 @@ const peerDistrict = computed(() => {
 const titles = computed(() => officeTitles(politician.value?.offices))
 // 手機版頁首正中間顯示姓名＋小字現任職稱（X 式）
 const { setPerson, setPageCrumbs, setPersonCrumbs } = useMobileHeader()
+// 左欄與頁首麵包屑跟著目前的年度分頁換屆（規則與退路在 lib/person-election-view.ts）；開關關著時固定最新一屆。
+// 結構化資料的麵包屑（上面的 breadcrumbs）仍以最新一屆為準，不隨分頁變
+const viewed = computed(() => viewedElection({
+  activeKey: FOCUS_ON ? activeTab.value : '',
+  electionParam: urlReady.value ? route.query.election : undefined,
+  tabs: yearTabList.value,
+  records: politician.value?.elections ?? [],
+  latest: primaryRecord.value,
+}))
+const viewLevels = computed(() => levelTypesOfElection(viewed.value ? getElectionById(viewed.value.electionId)?.types : undefined))
+const viewCrumbs = computed<BreadcrumbItem[]>(() => {
+  const p = politician.value
+  if (!p) return []
+  const v = viewed.value
+  const items: BreadcrumbItem[] = v ? candidacyCrumbs(v.record ?? { electionId: v.electionId }, getElectionById(v.electionId), new Date()) : []
+  return [...items, { name: p.name }]
+})
 // 桌面細頁首：首頁 › 選舉名稱（連該場選舉）› 縣市 ›（鄉鎮）› 人物；職位層（#鄉鎮市長…）不放，細頁首只寫到地區
 // 頁首麵包屑點上去要停在這個人的層級，不要掉回選舉頁預設的縣市長分頁（原住民區長、區代表併在鄉鎮市長、代表分頁）
 const crumbLevelTab = computed(() => {
-  const type = primaryRecord.value?.electionType ?? ''
+  const type = viewed.value?.record?.electionType ?? ''
   if (type === ElectionType.INDIGENOUS_DISTRICT_CHIEF) return ElectionType.TOWNSHIP_MAYOR
   if (type === ElectionType.INDIGENOUS_DISTRICT_REP) return ElectionType.REPRESENTATIVE
-  return LEVEL_TAB_TYPES.includes(type) ? type : ''
+  return viewLevels.value.includes(type) ? type : ''
 })
 const crumbTo = (path?: string) => (path && crumbLevelTab.value ? `${path}?tab=${encodeURIComponent(crumbLevelTab.value)}` : path)
 // 村里長多一層村里：連到鄉鎮頁、停在村里長分頁並篩到這個村里；鄉鎮定不出來就只顯示文字（手機頁首共用）
 const villageCrumb = computed(() => {
-  const rec = primaryRecord.value
+  const rec = viewed.value?.record
   const village = rec?.village?.trim()
   if (!village || positionSpec(rec?.electionType ?? '')?.level !== 'village') return null
-  const town = breadcrumbs.value.find(i => /\/election\/[^/]+\/[^/]+\/[^/#]+$/.test(i.path ?? ''))
+  const town = viewCrumbs.value.find(i => /\/election\/[^/]+\/[^/]+\/[^/#]+$/.test(i.path ?? ''))
   return { label: village, to: town?.path ? `${town.path}?tab=${encodeURIComponent(rec!.electionType!)}&village=${encodeURIComponent(village)}` : undefined }
 })
-watch([breadcrumbs, villageCrumb, crumbLevelTab], ([items, village]) => {
+watch([viewCrumbs, villageCrumb, crumbLevelTab], ([items, village]) => {
   if (items.length === 0) { setPageCrumbs(null); return }
   const out: { label: string; to?: string }[] = items.filter(i => !(i.path ?? '').includes('#')).map((i, k, all) => ({ label: i.name, to: k < all.length - 1 ? crumbTo(i.path) : undefined }))
   if (village) out.splice(out.length - 1, 0, village)
@@ -452,7 +476,7 @@ watch([breadcrumbs, villageCrumb, crumbLevelTab], ([items, village]) => {
 }, { immediate: true })
 watch([() => politician.value?.name, titles], ([name, t]) => { setPerson(name ? { name, sub: t[0] } : null) }, { immediate: true })
 // 手機頁首：跟選舉頁同一種麵包屑（屆別 › 縣市 ›（鄉鎮）›（村里）› 人名）；職位層不放，鄉鎮放不下時由頁首省成「…」
-watch([breadcrumbs, primaryRecord, () => politician.value?.name], ([items, rec, name]) => {
+watch([viewCrumbs, () => viewed.value?.record, () => politician.value?.name], ([items, rec, name]) => {
   if (!name || items.length === 0) { setPersonCrumbs(null); return }
   const out: PersonCrumb[] = []
   items.forEach((i, k) => {
@@ -465,18 +489,17 @@ watch([breadcrumbs, primaryRecord, () => politician.value?.name], ([items, rec, 
 }, { immediate: true })
 onBeforeUnmount(() => { setPerson(null); setPageCrumbs(null); setPersonCrumbs(null) })
 // 桌面延伸欄下半段（2026-11-01 小良哥）：改成「該屆的層級、縣市」，跟選舉頁同一份清單（lib/desk-level-groups.ts），
-// 把這個人的層級與縣市標成選中，點下去到該屆選舉頁對應的分頁與縣市。屆別＝目前這一屆（最新一屆參選紀錄）
+// 把這個人的層級與縣市標成選中，點下去到該屆選舉頁對應的分頁與縣市。屆別＝目前的年度分頁（上面的 viewed）
 const { setPersonNav } = useDeskNav()
 const deskPersonNav = computed(() => {
-  const rec = primaryRecord.value
-  const election = rec ? getElectionById(rec.electionId) : undefined
-  if (!rec || !election) return null
-  const seg = segmentOfId(elections.value, rec.electionId)
-  const type = LEVEL_TAB_TYPES.includes(rec.electionType ?? '') ? rec.electionType! : ''
-  const county = isCounty(rec.region) ? rec.region : 'All'
-  const groups = levelCountyLinkGroups(seg, type, county)
+  const v = viewed.value
+  const election = v ? getElectionById(v.electionId) : undefined
+  if (!v || !election) return null
+  const seg = segmentOfId(elections.value, v.electionId)
+  const { type, county } = personHighlight(v.record, viewLevels.value)
+  const groups = levelCountyLinkGroups(seg, type, county, viewLevels.value)
   const y = electionYearOfDate(election.electionDate)
-  return { title: y ? `${y} 選舉` : '選舉', groups }
+  return { title: y ? `${y} 選舉` : '選舉', electionId: v.electionId, groups }
 })
 onMounted(() => setPersonNav(deskPersonNav))
 onBeforeUnmount(() => setPersonNav(null))

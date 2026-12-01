@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { useSupabase } from './useSupabase'
 import type { DeskGroup } from '../lib/desk-nav-types'
 import { sectionOfPolicy, sectionOfRoute, type DeskSection } from '../lib/desk-sections'
-import { levelCountyLinkGroups, pledgeLevelRegion } from '../lib/desk-level-groups'
+import { levelCountyLinkGroups, levelTypesOfElection, pledgeLevelRegion } from '../lib/desk-level-groups'
 import { segmentOfId } from '../lib/election-route'
 import { isElectionVoted, stageOfPolicy } from '../lib/policy-stage'
 
@@ -35,8 +35,9 @@ export function useDeskSection() {
     if (!election) return []
     const p = policies.value.find(x => String(x.id) === String(route.params.policyId))
     const politician = politicians.value.find(c => String(c.id) === String(p?.politicianId))
-    const { type, county } = pledgeLevelRegion(politician?.elections, election.id, p?.lineage?.region)
-    return levelCountyLinkGroups(segmentOfId(elections.value, election.id), type, county)
+    const levels = levelTypesOfElection(election.types)
+    const { type, county } = pledgeLevelRegion(politician?.elections, election.id, p?.lineage?.region, levels)
+    return levelCountyLinkGroups(segmentOfId(elections.value, election.id), type, county, levels)
   })
   const section = computed<DeskSection | null>(() => (pledgeElection.value ? 'election' : sectionOfRoute(route.name)))
   return { section, pledgeElection, pledgeLevelGroups }
