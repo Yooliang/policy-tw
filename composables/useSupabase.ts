@@ -33,7 +33,7 @@ import type { PartyPageData, PartySummary } from '../lib/party-pages'
 import type { PartyRegistry } from '../lib/parties'
 import type { Matrix as PolicyMatrix } from '../lib/md/dataset'
 import type { PolicySummary } from '../lib/policy-summary'
-import { peerPoolKey, primaryElection } from '../lib/election-peers'
+import { peerPoolKey } from '../lib/election-peers'
 import { fetchPeerPool } from '../lib/election-peers-query'
 import { supabasePeerSource } from '../lib/election-peers-source'
 import { countsStateFromPoliticians, rawPageHasCounts } from '../lib/policy-counts'
@@ -827,19 +827,18 @@ function mergeMappedPoliticians(list: readonly Politician[]): void {
 const peerPools = shallowRef<Readonly<Record<string, readonly Politician[]>>>({})
 const peerPoolInflight = new Map<string, Promise<boolean>>()
 
-/** 這個人同選區的完整人物池；還沒撈到就是空的（不拿部分名單充數） */
-function peerPoolOf(self: Politician | null | undefined): Politician[] {
-  const key = peerPoolKey(self)
+/** 那一場參選的選區完整人物池；還沒撈到就是空的（不拿部分名單充數） */
+function peerPoolOf(target: PoliticianElectionData | undefined): Politician[] {
+  const key = peerPoolKey(target)
   return key ? [...(peerPools.value[key] ?? [])] : []
 }
 
 /**
- * 撈這個人同選區的參選人；快照帶來的、撈過的選區不重撈（同選區的人之間點來點去只撈一次）。
+ * 撈那一場參選的同選區參選人；快照帶來的、撈過的選區不重撈（同選區的人之間點來點去只撈一次）。
  * 回 false＝讀取失敗，由呼叫端在那一塊顯示重試（不進全域錯誤：人物本身是讀得到的）。
  */
-function loadElectionPeers(self: Politician | null | undefined): Promise<boolean> {
-  const key = peerPoolKey(self)
-  const target = primaryElection(self)
+function loadElectionPeers(target: PoliticianElectionData | undefined): Promise<boolean> {
+  const key = peerPoolKey(target)
   if (!key || !target || peerPools.value[key]) return Promise.resolve(true)
   const flying = peerPoolInflight.get(key)
   if (flying) return flying

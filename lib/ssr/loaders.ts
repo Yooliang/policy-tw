@@ -1,11 +1,12 @@
 import type { RouteLocationNormalized } from 'vue-router'
 import { supabasePublic } from '../supabase'
 import { getDataSnapshot, mapPolicy, mapPolitician, useSupabase, type DataSnapshot } from '../../composables/useSupabase'
-import type { Lineage, Policy, Politician, RawLineage, RawPolicy, RawPolitician } from '../../types'
+import type { Lineage, Policy, Politician, PoliticianElectionData, RawLineage, RawPolicy, RawPolitician } from '../../types'
 import { lineagePeople, type PageSnapshot } from '../ssg/page-data'
 import { lineageMateIds } from '../policy-chain'
 import { mapLineage } from '../lineage'
-import { electionPeers, peerPoolKey, primaryElection } from '../election-peers'
+import { electionPeers, firstScreenPeerRecord, peerPoolKey } from '../election-peers'
+import { FOCUS_ON } from '../politician-focus-flag'
 import { fetchPeerPool } from '../election-peers-query'
 import { supabasePeerSource } from '../election-peers-source'
 import { followMerged, isPoliticianId, type MergeLookup } from './merge-chain'
@@ -90,14 +91,13 @@ async function politiciansByIds(ids: string[]): Promise<Politician[]> {
  * 撈回來用 lib/election-peers.ts 的同一套規則篩＋排序，跟預渲染切片、頁面元件算的一致。
  * 沒有選區可列或查詢失敗回 null：這塊是加分項，不能讓整頁掛掉；回 null 時快照不標「名單完整」，瀏覽器端會自己再撈。
  */
-async function peersOf(self: Politician): Promise<{ key: string; peers: Politician[] } | null> {
-  const key = peerPoolKey(self)
-  const rec = primaryElection(self)
+async function peersOf(self: Politician, rec: PoliticianElectionData | undefined): Promise<{ key: string; peers: Politician[] } | null> {
+  const key = peerPoolKey(rec)
   if (!key || !rec) return null
   try {
     const source = supabasePeerSource(supabasePublic, async (_label, query) => await query(new AbortController().signal))
     const pool = (await fetchPeerPool(source, rec)).map(mapPolitician)
-    return { key, peers: electionPeers(self, pool) }
+    return { key, peers: electionPeers(self, pool, rec) }
   } catch (err) {
     console.warn(`[同選區參選人] ${self.id} 讀取失敗`, err)
     return null
@@ -135,7 +135,9 @@ export async function loadPoliticianPage(id: string): Promise<PageSnapshot | Pag
     return moved.kind === 'redirect' ? { redirectTo: `/politician/${moved.to}` } : null
   }
   const politicians = [mapPolitician(row)]
-  const found = await peersOf(politicians[0])
+  // 只撈第一個畫面那一場的名單；網址指定別屆（?election=）時瀏覽器端掛載後再撈那一屆
+  const electionDateOf = (electionId: number) => base.elections.find((e) => e.id === electionId)?.electionDate
+  const found = await peersOf(politicians[0], firstScreenPeerRecord(politicians[0], policies, electionDateOf, FOCUS_ON))
   return { ...base, politicians: [...politicians, ...(found?.peers ?? [])], policies, ...(found ? { peerPoolKey: found.key } : {}) }
 }
 

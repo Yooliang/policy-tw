@@ -44,5 +44,7 @@ const showStatus = (p: Policy) => props.tab.word === '政見' || isPostElectionS
         <AiLookupCard v-if="canLookup" :state="lookupState" :label="lookupLabel" hint="查有出處的資料" @click="emit('lookup')" />
       </div>
     </div>
+    <!-- 政見卡片之後的附加段落（同選區候選人） -->
+    <slot />
   </div>
 </template>

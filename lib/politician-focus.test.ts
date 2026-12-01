@@ -60,22 +60,23 @@ Deno.test("同一年兩場才補月份", () => {
 const two = tabsOf([rec(2022, "elected"), rec(2026, "not_elected")]);
 
 Deno.test("網址：沒帶開最新一屆；?election= 認屆別 id 或年份；亂填落回預設", () => {
-  assertEquals(resolveTabKey({}, two, false), "y:2026");
-  assertEquals(resolveTabKey({ election: "2022" }, two, false), "y:2022");
-  assertEquals(resolveTabKey({ election: "abc" }, two, false), "y:2026");
+  assertEquals(resolveTabKey({}, two), "y:2026");
+  assertEquals(resolveTabKey({ election: "2022" }, two), "y:2022");
+  assertEquals(resolveTabKey({ election: "abc" }, two), "y:2026");
   const rerun = tabsOf([rec(4, "elected")]);
   assertEquals(tabOfElectionParam("4", rerun)?.key, "y:4");
   assertEquals(tabOfElectionParam("2022", rerun)?.key, "y:4");
 });
 
 Deno.test("舊網址相容：?tab=campaign／history／profile／peers 與 #ai-lookup", () => {
-  assertEquals(resolveTabKey({ tab: "campaign" }, two, false), "y:2026");
-  assertEquals(resolveTabKey({ tab: "history" }, two, false), "y:2022");
-  assertEquals(resolveTabKey({ tab: "history", election: "2026" }, two, false), "y:2026");
-  assertEquals(resolveTabKey({ tab: "profile", election: "2022" }, two, false), "profile");
-  assertEquals(resolveTabKey({ tab: "peers" }, two, true), "peers");
-  assertEquals(resolveTabKey({ tab: "peers" }, two, false), "y:2026");
-  assertEquals(resolveTabKey({ hash: "#ai-lookup" }, two, false), "profile");
+  assertEquals(resolveTabKey({ tab: "campaign" }, two), "y:2026");
+  assertEquals(resolveTabKey({ tab: "history" }, two), "y:2022");
+  assertEquals(resolveTabKey({ tab: "history", election: "2026" }, two), "y:2026");
+  assertEquals(resolveTabKey({ tab: "profile", election: "2022" }, two), "profile");
+  // 同選區候選人不再是一頁：舊網址落到預設年度，帶屆別就開那一年（名單在各年度裡）
+  assertEquals(resolveTabKey({ tab: "peers" }, two), "y:2026");
+  assertEquals(resolveTabKey({ tab: "peers", election: "2022" }, two), "y:2022");
+  assertEquals(resolveTabKey({ hash: "#ai-lookup" }, two), "profile");
 });
 
 Deno.test("換頁寫網址：預設那頁不帶參數；基本資料保留屆別；舊的 source、tab 拿掉", () => {
@@ -83,7 +84,6 @@ Deno.test("換頁寫網址：預設那頁不帶參數；基本資料保留屆別
   assertEquals(tabQuery(q, "y:2026", "y:2026"), { x: "1" });
   assertEquals(tabQuery(q, "y:2022", "y:2026"), { x: "1", election: "2022" });
   assertEquals(tabQuery(q, "profile", "y:2026"), { x: "1", election: "2022", tab: "profile" });
-  assertEquals(tabQuery({}, "peers", "y:2026"), { tab: "peers" });
   assertEquals(tabQuery({}, UNLABELED_KEY, "y:2026"), { tab: "other" });
 });
 

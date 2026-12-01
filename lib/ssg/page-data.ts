@@ -9,7 +9,8 @@ import { slimRoutePart } from './slim-routes'
 import { trimPolicySources } from '../sources'
 import { isCounty, SPECIAL_MUNICIPALITIES } from '../election-regions'
 import { findElectionBySegment } from '../election-route'
-import { electionPeers, peerPoolKey } from '../election-peers'
+import { electionPeers, firstScreenPeerRecord, peerPoolKey } from '../election-peers'
+import { FOCUS_ON } from '../politician-focus-flag'
 import { positionsToLoad } from '../election-levels'
 import { DIRECTORY_POSITION_TYPES, type DirectoryPerson } from '../township-directory'
 import { sameRegionName } from '../region-name'
@@ -247,10 +248,12 @@ function buildPageSnapshotRaw(to: RouteLocationNormalized, full: DataSnapshot): 
       const id = paramString(to.params.politicianId)
       const self = full.politicians.filter((pl) => String(pl.id) === id)
       // 同選區其他候選人（lib/election-peers.ts；邊緣 SSR 的 loadPoliticianPage 算的是同一份）
-      const politicians = [...self, ...electionPeers(self[0], full.politicians)]
       const policies = full.policies.filter((p) => String(p.politicianId) === id)
+      const electionDateOf = (electionId: number) => full.elections.find((e) => e.id === electionId)?.electionDate
+      const record = firstScreenPeerRecord(self[0], policies, electionDateOf, FOCUS_ON)
+      const politicians = [...self, ...electionPeers(self[0], full.politicians, record)]
       // 名單是從整份資料算的，是完整的：標上選區識別字，瀏覽器端就不用再撈
-      const key = peerPoolKey(self[0])
+      const key = peerPoolKey(record)
       return { ...base, politicians, policies, ...(key ? { peerPoolKey: key } : {}) }
     }
 

@@ -2,6 +2,7 @@ import type { Politician, PoliticianElectionData } from '../types.ts'
 import { isRunningCandidate } from './candidate-status.ts'
 import { isCounty } from './election-regions.ts'
 import { newerFirst } from './election-route.ts'
+import { defaultTabKey, yearTabs } from './politician-focus.ts'
 import { normalizeRegionName } from './region-name.ts'
 
 /**
@@ -21,13 +22,31 @@ export function primaryElection(p: Politician | null | undefined): PoliticianEle
     .sort(newerFirst)[0]
 }
 
+/** 指定那一屆有在選的參選紀錄；沒有就是沒有，不退回別屆 */
+export function runningRecordOf(p: Politician | null | undefined, electionId: number | null | undefined): PoliticianElectionData | undefined {
+  return p?.elections?.find((e) => e.electionId === electionId && isRunningCandidate(e.candidacyStatus))
+}
+
 /** 指定屆別的參選紀錄（政見頁用政見所屬的屆別）；沒有就退回最新一屆 */
 export function electionRecordFor(p: Politician | null | undefined, electionId?: number): PoliticianElectionData | undefined {
-  if (electionId !== undefined) {
-    const hit = p?.elections?.find((e) => e.electionId === electionId && isRunningCandidate(e.candidacyStatus))
-    if (hit) return hit
-  }
-  return primaryElection(p)
+  return (electionId === undefined ? undefined : runningRecordOf(p, electionId)) ?? primaryElection(p)
+}
+
+/**
+ * 直接開網址的第一個畫面要列哪一場的同選區：年度分頁開著＝預設那一頁（預渲染與第一次繪製都停在那裡，
+ * 那一屆本人沒在選就沒有名單）；關著＝最新一屆有在選的。邊緣 SSR、預渲染切片算的是同一場。
+ */
+export function firstScreenPeerRecord(
+  self: Politician | null | undefined,
+  policies: readonly { electionId?: number | null }[],
+  electionDateOf: (electionId: number) => string | null | undefined,
+  yearTabsOn: boolean,
+): PoliticianElectionData | undefined {
+  if (!yearTabsOn) return primaryElection(self)
+  const tabs = yearTabs(self?.elections ?? [], policies, electionDateOf)
+  const key = defaultTabKey(tabs)
+  const electionId = tabs.find((t) => t.key === key)?.electionId
+  return electionId == null ? undefined : runningRecordOf(self, electionId)
 }
 
 /** 選區就是整個縣市（或全國）的職位 */
@@ -50,11 +69,10 @@ function sameDistrict(a: PoliticianElectionData, b: PoliticianElectionData): boo
 }
 
 /**
- * 這個人要看的那個選區的識別字（屆別＋職位＋地區）；沒有同選區名單可列就回 null。
+ * 那一場參選的選區識別字（屆別＋職位＋地區）；沒有同選區名單可列就回 null。
  * 同一個選區的每個人拿到同一個值，名單撈一次大家共用。
  */
-export function peerPoolKey(self: Politician | null | undefined): string | null {
-  const t = primaryElection(self)
+export function peerPoolKey(t: PoliticianElectionData | undefined): string | null {
   if (!t || !t.electionType || !isCounty(t.region)) return null
   return [t.electionId, t.electionType, ...districtParts(t).map(normalizeRegionName)].join('|')
 }
@@ -74,11 +92,10 @@ function candNoOf(p: Politician, electionId: number): number {
 }
 
 /**
- * 同屆、同選舉類型、同選區的其他參選人（含落選者，退選不列）：先照號次、再照姓名，全部列出。
+ * 本人那一場參選（target）的同屆、同選舉類型、同選區其他參選人（含落選者，退選不列）：先照號次、再照姓名，全部列出。
  * 選區沒有縣市（例如總統）就不列——全國幾位總統候選人本來就在選舉頁上。
  */
-export function electionPeers(self: Politician | null | undefined, pool: Politician[]): Politician[] {
-  const target = primaryElection(self)
+export function electionPeers(self: Politician | null | undefined, pool: Politician[], target: PoliticianElectionData | undefined): Politician[] {
   if (!self || !target || !isCounty(target.region)) return []
   return pool
     .filter((c) => String(c.id) !== String(self.id) && !c.mergedInto && isPeerOf(c, target))

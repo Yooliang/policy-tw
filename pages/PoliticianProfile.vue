@@ -24,7 +24,7 @@ import MdDrawer, { type MdPick } from '../components/MdDrawer.vue'
 import { HERO_ACTION_BASE, HERO_ACTION_IDLE, HERO_ACTION_SIZE } from '../lib/hero-action-styles'
 import AiLookupInline from '../components/AiLookupInline.vue'
 import AiLookupCard from '../components/AiLookupCard.vue'
-import PoliticianGrid from './election/PoliticianGrid.vue'
+import ElectionPeersSection from '../components/ElectionPeersSection.vue'
 import PoliticianYearPanel from '../components/PoliticianYearPanel.vue'
 import PolicyTable from '../components/PolicyTable.vue'
 import { positionSpec } from '../lib/election-levels'
@@ -33,9 +33,8 @@ import type { PersonCrumb } from '../composables/useMobileHeader'
 import type { BreadcrumbItem } from '../composables/usePageHead'
 import { shouldNoImageIndex } from '../lib/person-image'
 import { personShareImage, personTrackingText, publicImageUrl } from '../lib/seo'
-import { districtParts, electionPeers, peerPoolKey, primaryElection } from '../lib/election-peers'
+import { districtParts, electionPeers, peerPoolKey, primaryElection, runningRecordOf } from '../lib/election-peers'
 import { ballotLabel, ballotNoOfElection } from '../lib/ballot-number'
-import { electionRegionPath, isCounty } from '../lib/election-regions'
 import { levelCountyLinkGroups, levelTypesOfElection } from '../lib/desk-level-groups'
 import { personHighlight, recordOfElection, viewedElection } from '../lib/person-election-view'
 import { centralElectionName, termTitle } from '../lib/election-wording'
@@ -46,7 +45,7 @@ import { isPostElectionStage, stageOfPolicy, taipeiToday } from '../lib/policy-s
 import { isPledge } from '../lib/pledge-origin'
 import { candidacyCrumbs } from '../lib/election-breadcrumbs'
 import { candidacyBadge, candidacyNote, officeTitles, pastTermItems } from '../lib/politician-office'
-import { defaultTabKey, focusFallbackNotice, focusTitle, isYearKey, policiesOfTab, resolveTabKey, tabOfElectionParam, tabQuery, yearTabs, type YearTab } from '../lib/politician-focus'
+import { defaultTabKey, focusFallbackNotice, focusTitle, policiesOfTab, resolveTabKey, tabOfElectionParam, tabQuery, yearTabs, type YearTab } from '../lib/politician-focus'
 import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
@@ -314,8 +313,9 @@ function groupPoliciesByElection(list: Policy[], suffix: string, emptyIds: numbe
 
 /**
  * 麵包屑與「同選區其他候選人」（2026-09-30 維護者：所有的頁面都要可以互連）。
- * 以最新一屆有在選的參選紀錄為準；沒有參選紀錄就只剩人名（麵包屑不顯示）。
- * 同選區名單從「整個選區的參選人」算（快照帶來，或掛載後按選區撈；不看瀏覽器剛好載過誰，見 lib/election-peers.ts）。
+ * 麵包屑以最新一屆有在選的參選紀錄為準；沒有參選紀錄就只剩人名（麵包屑不顯示）。
+ * 同選區名單：年度分頁版放在各年度裡、列他那一屆的同選區；舊分頁版是獨立一頁、列最新一屆的。
+ * 名單從「整個選區的參選人」算（快照帶來，或掛載後按選區撈；不看瀏覽器剛好載過誰，見 lib/election-peers.ts）。
  */
 const primaryRecord = computed(() => primaryElection(politician.value))
 // 年 › 縣市 ›（鄉鎮）› 職位 › 人物（2026-10-05 多了職位層與鄉鎮層，規則與測試在 lib/election-breadcrumbs.ts，政見頁共用）
@@ -328,28 +328,32 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
   return items
 })
 // 卡片要顯示那一屆的號次／選區，跟選舉頁一樣先套上該屆的參選資料
-const peers = computed(() => {
-  const rec = primaryRecord.value
-  const list = electionPeers(politician.value, peerPoolOf(politician.value))
-  return rec ? list.map(c => withElectionData(c, rec.electionId)) : list
-})
-// 快照沒帶名單（站內換頁進來、純瀏覽器端渲染）就在掛載後按選區撈一次；換人、換選區再撈
-const peersFailed = ref(false)
-async function refreshPeers(): Promise<void> {
-  const key = peerPoolKey(politician.value)
-  peersFailed.value = false
-  const ok = await loadElectionPeers(politician.value)
-  // 載入期間換了人就不管舊結果
-  if (peerPoolKey(politician.value) === key) peersFailed.value = !ok
+function peersFor(rec: PoliticianElectionData | undefined) {
+  if (!rec) return []
+  return electionPeers(politician.value, peerPoolOf(rec), rec).map(c => withElectionData(c, rec.electionId))
 }
-onMounted(() => { watch(() => peerPoolKey(politician.value), refreshPeers, { immediate: true }) })
+function peerDistrictOf(rec: PoliticianElectionData | undefined): string {
+  if (!rec) return ''
+  const area = districtParts(rec).filter(Boolean).join(' ')
+  return `${officeElectionName(rec.electionId) ?? getElectionById(rec.electionId)?.shortName ?? rec.electionId}・${area}・${rec.electionType ?? ''}`
+}
+// 年度分頁裡的段落標題只寫選區：年份與職位分頁列已經看得到。選區本身帶縣市名（立委「臺中市第07選區」）就不再疊一次縣市
+function peerAreaOf(rec: PoliticianElectionData | undefined): string {
+  if (!rec) return ''
+  const [county = '', ...rest] = districtParts(rec).filter(Boolean)
+  const detail = rest.join(' ')
+  return detail.replace(/臺/g, '台').startsWith(county.replace(/臺/g, '台')) ? detail : [county, detail].filter(Boolean).join(' ')
+}
+// 舊分頁版的「同選區候選人」分頁；年度分頁版沒有這一頁，恆為空
+const peers = computed(() => (FOCUS_ON ? [] : peersFor(primaryRecord.value)))
+const peerDistrict = computed(() => peerDistrictOf(primaryRecord.value))
 // 年度分頁（建置變數 VITE_POLITICIAN_FOCUS=on 才啟用；規則在 lib/politician-focus.ts）：參選幾場就幾頁。
 // 預渲染與第一次繪製一律停在最新一屆（不看網址），掛載後才套 ?election=／?tab=，免得預渲染頁與瀏覽器端對不上
 const urlReady = ref(false)
 onMounted(() => { urlReady.value = true })
 const electionDateOf = (id: number) => getElectionById(id)?.electionDate
 const yearTabList = computed(() => (FOCUS_ON ? yearTabs(politician.value?.elections ?? [], personPolicies.value, electionDateOf, today.value) : []))
-const urlTab = computed(() => resolveTabKey(urlReady.value ? { election: route.query.election, tab: route.query.tab, hash: route.hash } : {}, yearTabList.value, peers.value.length > 0))
+const urlTab = computed(() => resolveTabKey(urlReady.value ? { election: route.query.election, tab: route.query.tab, hash: route.hash } : {}, yearTabList.value))
 // 目前停在哪一頁。開關開著時只由網址決定，點分頁＝改網址（預設那頁不帶參數）
 const activeTab = computed<string>({
   get: () => (FOCUS_ON ? urlTab.value : baseTab.value),
@@ -364,9 +368,34 @@ const yearPanels = computed(() => yearTabList.value.map((tab) => {
   const name = tab.electionId === null ? '' : getElectionById(tab.electionId)?.shortName ?? `${tab.label} 年`
   const group: PolicyGroup = { key: String(tab.electionId), label: null, electionId: tab.electionId, policies: list }
   const scope: LookupScope = tab.word === '政見' ? 'tenure' : 'pledge'
-  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name) }
+  // 他那一屆的同選區候選人：那一屆的名單撈到了才有（打開過的年度）
+  const record = runningRecordOf(politician.value, tab.electionId)
+  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name), peerRecord: record, peers: peersFor(record), peerTitle: `同選區候選人 · ${peerAreaOf(record)}` }
 }))
 const activeYear = computed<YearTab | undefined>(() => yearTabList.value.find((t) => t.key === activeTab.value))
+// 要撈哪一場的名單：年度分頁版＝打開的那一年（基本資料、未標屆別沒有）；舊分頁版＝最新一屆
+const wantedPeerRecord = computed(() => (FOCUS_ON ? runningRecordOf(politician.value, activeYear.value?.electionId) : primaryRecord.value))
+// 快照沒帶名單（站內換頁進來、純瀏覽器端渲染、切到別的年度）就在掛載後按選區撈一次；換人、換選區再撈。
+// 這個掛載勾子要排在 urlReady 之後：先認網址停在哪一年，才不會多撈預設那一年
+const peersFailed = ref(false)
+async function refreshPeers(): Promise<void> {
+  const rec = wantedPeerRecord.value
+  const key = peerPoolKey(rec)
+  peersFailed.value = false
+  const ok = await loadElectionPeers(rec)
+  // 載入期間換了人或年度就不管舊結果
+  if (peerPoolKey(wantedPeerRecord.value) === key) peersFailed.value = !ok
+}
+onMounted(() => { watch(() => peerPoolKey(wantedPeerRecord.value), refreshPeers, { immediate: true }) })
+// 年度分頁版的查核履歷放在基本資料分頁最下面，打開那一頁才畫出來（畫出來才撈 history）。
+// 值＝已經打開過基本資料的人物 id：切走分頁留著不重撈，換人重新等打開。伺服器端與第一次繪製恆為空
+const historyFor = ref('')
+onMounted(() => {
+  if (!FOCUS_ON) return
+  watch([activeTab, () => politician.value?.id], ([tab, id]) => {
+    historyFor.value = id && (tab === 'profile' || historyFor.value === id) ? id : ''
+  }, { immediate: true })
+})
 // 網址指定的那一屆沒有分頁：停在預設那一屆，並在分頁列下說明
 const yearNotice = computed(() => (FOCUS_ON && urlReady.value ? focusFallbackNotice(route.query.election, yearTabList.value, politician.value?.elections ?? [], electionDateOf, activeYear.value) : ''))
 // 標題帶屆別只在網址明確指定那一屆時（其餘維持現行標題）
@@ -375,7 +404,7 @@ const yearHeadTitle = computed(() => {
   if (!urlReady.value || !tab || !politician.value || tabOfElectionParam(route.query.election, yearTabList.value)?.key !== tab.key) return ''
   return focusTitle(politician.value.name, tab)
 })
-// 手機版（X 式）：內容區左右滑動切換分頁（承諾／政見／基本資料，有同選區候選人時再加一頁），停在哪頁記在網址 ?tab=
+// 手機版（X 式）：內容區左右滑動切換分頁（承諾／政見／基本資料，舊分頁版有同選區候選人時再加一頁），停在哪頁記在網址 ?tab=
 type ProfileTab = 'campaign' | 'history' | 'profile' | 'peers'
 const tabOrder = computed<string[]>(() => [...(FOCUS_ON ? yearTabList.value.map((t) => t.key) : ['campaign', 'history']), 'profile', ...(peers.value.length > 0 ? ['peers'] : [])])
 const defaultTab = computed<ProfileTab>(() => landOnHistory.value ? 'history' : 'campaign')
@@ -429,13 +458,6 @@ watch(baseTab, (tab) => {
   if (want) query.tab = want
   else delete query.tab
   void router.replace({ query, hash: route.hash })
-})
-
-const peerDistrict = computed(() => {
-  const rec = primaryRecord.value
-  if (!rec) return ''
-  const area = districtParts(rec).filter(Boolean).join(' ')
-  return `${officeElectionName(rec.electionId) ?? getElectionById(rec.electionId)?.shortName ?? rec.electionId}・${area}・${rec.electionType ?? ''}`
 })
 
 /**
@@ -714,7 +736,7 @@ usePageHead({
             </button>
           </div>
           <p v-if="yearNotice" class="-mt-3 mb-4 text-sm text-amber-700" data-testid="focus-notice">{{ yearNotice }}</p>
-          <div v-if="peersFailed" class="mb-4" data-testid="peers-error"><LoadError inline message="同選區候選人暫時讀不到" @retry="refreshPeers" /></div>
+          <div v-if="!FOCUS_ON && peersFailed" class="mb-4" data-testid="peers-error"><LoadError inline message="同選區候選人暫時讀不到" @retry="refreshPeers" /></div>
           <div class="relative">
             <!-- 年度分頁全部畫出來用 v-show 切換：非作用中的年度 HTML 裡仍有政見連結 -->
             <PoliticianYearPanel
@@ -731,7 +753,11 @@ usePageHead({
               :lookup-state="groupLookupState(t.group, t.scope)"
               :lookup-label="groupLookupLabel(t.group, t.scope)"
               @lookup="requestGroupLookup(t.group, t.scope)"
-            />
+            >
+              <!-- 他那一屆的同選區候選人：沒有那一屆的參選紀錄、或沒有別人就整段不出現 -->
+              <ElectionPeersSection v-if="t.peerRecord && t.peers.length > 0" class="mt-10" :record="t.peerRecord" :peers="t.peers" :title="t.peerTitle" />
+              <div v-if="peersFailed && activeTab === t.tab.key" class="mt-6" data-testid="peers-error"><LoadError inline message="同選區候選人暫時讀不到" @retry="refreshPeers" /></div>
+            </PoliticianYearPanel>
             <div v-if="!FOCUS_ON && tabSeen.campaign" v-show="activeTab === 'campaign'" :class="['space-y-6', panelClass('campaign')]" data-testid="profile-panel-campaign">
               <template v-if="campaignPledges.length > 0">
                 <div class="flex justify-end -mt-2">
@@ -941,18 +967,17 @@ usePageHead({
                 </div>
               </div>
             </div>
+              <!-- 資料來源與查核履歷（年度分頁版）：整份、不分年度，只放在基本資料最下面 -->
+              <div v-if="FOCUS_ON && historyFor === politician.id" class="mt-8" data-testid="profile-history"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
             </div>
-            <!-- 同選區候選人分頁：用 v-show，非作用中時 HTML 裡仍有每個人的 <a href>（爬蟲走得到）；卡片重用選舉頁的 PoliticianGrid -->
-            <div v-if="peers.length > 0" v-show="activeTab === 'peers'" :class="panelClass('peers')" data-testid="election-peers">
-              <PoliticianGrid :politicians="peers" :title="peerDistrict" :columns="3" :election-id="primaryRecord?.electionId" portrait-as-background />
-              <RouterLink v-if="primaryRecord && isCounty(primaryRecord.region)" :to="electionRegionPath(segmentOfId(elections, primaryRecord.electionId), primaryRecord.region)" class="inline-block -mt-6 text-sm font-bold text-violet-700 hover:underline">
-                看 {{ primaryRecord.region }} 全部候選人 →
-              </RouterLink>
+            <!-- 舊分頁版的同選區候選人分頁：用 v-show，非作用中時 HTML 裡仍有每個人的 <a href>（爬蟲走得到） -->
+            <div v-if="primaryRecord && peers.length > 0" v-show="activeTab === 'peers'" :class="panelClass('peers')">
+              <ElectionPeersSection :record="primaryRecord" :peers="peers" :title="peerDistrict" />
             </div>
           </div>
 
-          <!-- 資料來源與查核履歷：這個人的資料被誰查過、誰驗過（只在「承諾」「政見」兩個分頁顯示；用 v-show 保留預渲染內容） -->
-          <div v-show="activeTab === 'campaign' || activeTab === 'history' || isYearKey(activeTab)" class="mt-8"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
+          <!-- 舊分頁版的資料來源與查核履歷：這個人的資料被誰查過、誰驗過（只在「承諾」「政見」兩個分頁顯示；用 v-show 保留預渲染內容） -->
+          <div v-if="!FOCUS_ON" v-show="activeTab === 'campaign' || activeTab === 'history'" class="mt-8"><HistoryPanel target="politician" :id="politician.id" title="資料來源與查核履歷" agent-display="icon" /></div>
         </div>
 
       </div>

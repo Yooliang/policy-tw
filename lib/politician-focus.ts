@@ -109,10 +109,9 @@ export interface TabUrl {
   hash?: string
 }
 
-/** 網址決定停在哪一頁。舊的 ?tab=campaign／history 照常可開：history 開最新的當選年度，其餘落到預設 */
-export function resolveTabKey(url: TabUrl, tabs: readonly YearTab[], hasPeers: boolean): string {
+/** 網址決定停在哪一頁。舊的 ?tab=campaign／history／peers 照常可開：history 開最新的當選年度，其餘落到 ?election= 那一屆或預設（同選區候選人在各年度裡） */
+export function resolveTabKey(url: TabUrl, tabs: readonly YearTab[]): string {
   if (url.tab === 'profile') return 'profile'
-  if (url.tab === 'peers' && hasPeers) return 'peers'
   if (url.tab === 'other' && tabs.some((t) => t.key === UNLABELED_KEY)) return UNLABELED_KEY
   const picked = tabOfElectionParam(url.election, tabs)
   if (picked) return picked.key
@@ -121,7 +120,7 @@ export function resolveTabKey(url: TabUrl, tabs: readonly YearTab[], hasPeers: b
   return elected?.key ?? defaultTabKey(tabs)
 }
 
-/** 換到某一頁時網址的參數：預設那一頁不帶參數；基本資料、同選區保留看的是哪一屆；舊的 source 拿掉 */
+/** 換到某一頁時網址的參數：預設那一頁不帶參數；基本資料保留看的是哪一屆；舊的 source 拿掉 */
 export function tabQuery<V>(query: Readonly<Record<string, V>>, key: string, defaultKey: string): Record<string, V | string> {
   const rest: Record<string, V | string> = Object.fromEntries(Object.entries<V>(query).filter(([k]) => k !== 'tab' && k !== 'source' && k !== 'election'))
   if (!isYearKey(key)) return { ...rest, ...(query.election !== undefined ? { election: query.election } : {}), tab: key }
