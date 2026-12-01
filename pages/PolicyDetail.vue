@@ -34,6 +34,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import type { BreadcrumbItem } from '../composables/usePageHead'
 import { electionRecordFor } from '../lib/election-peers'
 import { candidacyCrumbs, pkLinkFor } from '../lib/election-breadcrumbs'
+import { termTitle } from '../lib/election-wording'
 import { officeTitles } from '../lib/politician-office'
 import { electionOutcome } from '../lib/candidate-status'
 import { canCheckFulfillmentOfPolicy } from '../lib/fulfillment-gate'
@@ -200,6 +201,13 @@ const electionDateOf = (id: number) => getElectionById(id)?.electionDate
 const stage = computed(() => (policy.value ? stageOfPolicy(policy.value, politician.value, electionDateOf) : 'pledge'))
 const isPolicyStage = computed(() => isPostElectionStage(stage.value))
 const word = computed(() => stageWord(stage.value))
+/** 屆別標籤：地方屆「2026 九合一承諾」；中央選舉照提出者那一屆的職位（「2024 立委政見」） */
+const electionTag = computed(() => {
+  const e = policyElection.value
+  if (!e) return ''
+  const type = politician.value?.elections?.find((r) => r.electionId === e.id)?.electionType
+  return termTitle(e, type, word.value, e.shortName)
+})
 /** 政見階段、狀態還停在 Campaign Pledge：沒有任何進度紀錄，畫面印「尚無進度紀錄」不印 0% */
 const noProgressRecord = computed(() => isPolicyStage.value && isCampaign.value)
 /** 狀態標籤（描述、結構化資料用）：承諾印「承諾」；當選者那一屆還沒有進度的不寫狀態；其餘照狀態 */
@@ -495,7 +503,7 @@ async function copyCitation() {
             <h1 class="text-3xl md:text-4xl font-black text-white leading-tight mb-3">{{ policy.title }}</h1>
             <div class="flex flex-wrap items-center gap-4 text-sm text-slate-300">
               <span v-if="policyElection" class="flex items-center gap-1 bg-white/10 px-2.5 py-0.5 rounded-full text-xs font-bold text-white">
-                {{ policyElection.shortName }}{{ word }}
+                {{ electionTag }}
               </span>
               <span v-if="policy.proposedDate" class="flex items-center gap-1"><Clock :size="16" /> 提出：{{ policy.proposedDate }}</span>
               <span class="flex items-center gap-1" title="狀態是這一天的進度；之後的變化看下方時間軸"><Activity :size="16" /> 狀態截至：{{ policy.lastUpdated }}</span>

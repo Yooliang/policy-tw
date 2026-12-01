@@ -56,7 +56,9 @@ const ABOUT: DeskGroup[] = [
   { key: 'terms', title: '條款', blocks: [[link('terms', '使用條款', '/terms'), link('privacy', '隱私權政策', '/privacy')]] },
 ]
 
-const activeElection = computed(() => pledgeElection.value ?? getActiveElection())
+// 人物頁跟著目前的年度分頁（掛載前 person 是 null，兩邊 HTML 一致）
+const personElection = computed(() => elections.value.find(e => e.id === person.value?.electionId))
+const activeElection = computed(() => pledgeElection.value ?? personElection.value ?? getActiveElection())
 const electionList = computed(() => footerElections(elections.value, taipeiDay(Date.now())))
 /** 選舉區的一般子項（不在選舉頁、或還沒掛載時）：內容類型連結＋選舉清單＋一覽 */
 const genericElection = computed<DeskGroup[]>(() => {

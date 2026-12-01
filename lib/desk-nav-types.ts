@@ -17,5 +17,7 @@ export interface DeskGroup {
 }
 export interface DeskNavModel {
   title: string
+  /** 這份清單屬於哪一場選舉：延伸欄的「內容類型」連結要指到同一場（人物頁依年度分頁換屆） */
+  electionId?: number
   groups: DeskGroup[]
 }
