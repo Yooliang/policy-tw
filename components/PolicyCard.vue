@@ -9,6 +9,7 @@ import { policyElectionYear, policyYear } from '../lib/policy-date'
 import { electionOutcome } from '../lib/candidate-status'
 import { isElectionVoted, isPostElectionStage, stageOfPolicy, stageWord } from '../lib/policy-stage'
 import { isPledge } from '../lib/pledge-origin'
+import { RIBBON_BACKGROUNDS, RIBBON_MUTED, ribbonStyle } from '../lib/ribbon-colors'
 import { useCheckpoints } from '../composables/useCheckpoints'
 import { useSupabase } from '../composables/useSupabase'
 
@@ -34,9 +35,11 @@ const props = withDefaults(defineProps<{
   showStatus?: boolean
   /** 右上角斜角緞帶，字＝這一條的階段（承諾／政見／施政）。目前只有人物頁的年度分頁開 */
   ribbon?: boolean
+  /** 緞帶用第幾款配色（lib/ribbon-colors.ts，0 起算）；灰卡一律灰緞帶 */
+  ribbonVariant?: number
   /** 整張卡灰階淡化（那一屆已確定沒當選）；照樣可點 */
   muted?: boolean
-}>(), { showPolitician: true, showStatus: true, ribbon: false, muted: false })
+}>(), { showPolitician: true, showStatus: true, ribbon: false, ribbonVariant: 0, muted: false })
 
 // 階段（lib/policy-stage.ts）：承諾版型＝還在承諾（選前、落選／退選、結果待補）；當選者那一屆與任內施政走政見卡（#672 R8）。
 // 版型與字眼都讀這一個值，不再比 status
@@ -93,7 +96,7 @@ const frameClass = computed(() => {
   if (props.muted) return 'bg-slate-100 border-slate-300 grayscale'
   return `bg-white ${isCampaign.value ? 'border-violet-100 hover:border-violet-300' : 'border-slate-200 hover:border-blue-300'}`
 })
-const ribbonColor = computed(() => (props.muted ? 'bg-slate-600' : isCampaign.value ? 'bg-violet-600' : 'bg-blue-600'))
+const ribbonBackground = computed(() => ribbonStyle(props.muted ? RIBBON_MUTED : RIBBON_BACKGROUNDS[props.ribbonVariant]))
 
 const toggleCheckpoint = (e: Event) => {
   e.stopPropagation()
@@ -105,7 +108,7 @@ const toggleCheckpoint = (e: Event) => {
   <div
     :class="`rounded-2xl border shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer overflow-hidden group relative flex flex-col h-full ${frameClass}`"
   >
-    <span v-if="ribbon" :class="['pointer-events-none absolute top-3.5 -right-9 w-32 rotate-45 py-0.5 text-center text-xs font-black tracking-widest text-white shadow', ribbonColor]" data-testid="stage-ribbon">{{ word }}</span>
+    <span v-if="ribbon" class="stage-ribbon pointer-events-none absolute top-3.5 -right-9 w-32 h-[22px] leading-[22px] rotate-45 text-center text-xs font-black text-white" :style="ribbonBackground" data-testid="stage-ribbon">{{ word }}</span>
     <!-- 整張卡可點靠標題那個 <router-link> 的 ::after 蓋滿整張卡（stretched link，2026-09-30）：
          原本是外層 div @click="router.push"，預渲染出來的 HTML 沒有 <a href>，
          Search Console 整站內部連結只剩 28 個。星星按鈕墊 relative z-10 浮在上面，照樣按得到。 -->
@@ -218,3 +221,13 @@ const toggleCheckpoint = (e: Event) => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 緞帶底色有淺有深（黃到深藍），白字靠一圈深色陰影撐住 */
+.stage-ribbon {
+  letter-spacing: .12em;
+  text-indent: .12em;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, .28);
+  text-shadow: 0 0 2px #0a1020, 0 0 2px #0a1020, 1px 1px 1px rgba(10, 16, 32, .9), -1px 0 1px rgba(10, 16, 32, .75), 0 -1px 1px rgba(10, 16, 32, .7), 0 0 5px rgba(10, 16, 32, .55);
+}
+</style>
