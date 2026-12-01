@@ -706,7 +706,7 @@ usePageHead({
               v-for="t in yearPanels"
               v-show="activeTab === t.tab.key"
               :key="t.tab.key"
-              :class="['space-y-6', panelClass(t.tab.key)]"
+              :class="panelClass(t.tab.key)"
               data-testid="profile-panel-year"
               :tab="t.tab"
               :heading="t.heading"

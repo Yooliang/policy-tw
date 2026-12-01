@@ -111,6 +111,7 @@ Deno.test("接線：人物頁年度分頁走開關、卡片帶緞帶與灰卡；
   const panel = await read("components/PoliticianYearPanel.vue");
   assert(/<PolicyCard[^>]*ribbon[^>]*:muted="tab\.notElected"/.test(panel));
   assert(!panel.includes("競選承諾") && !panel.includes("任內提出"), "年度分頁不放小篩選");
+  assert(panel.includes('<h3 class="sr-only">{{ heading }}</h3>'), "年度標題只給讀螢幕與搜尋引擎，畫面不顯示");
   const page = await read("pages/PoliticianProfile.vue");
   assert(page.includes("<PoliticianYearPanel"));
   assert(page.includes("FOCUS_ON && urlReady.value ? focusFallbackNotice("), "開關關著時不出提示");
