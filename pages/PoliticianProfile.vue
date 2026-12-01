@@ -56,7 +56,8 @@ const router = useRouter()
 const { politicians, policies, elections, loading, error, loadPoliticianById, getElectionById, loadPoliciesByPolitician, loadPastTerms } = useSupabase()
 // 開關關著時的分頁狀態；開著時分頁由網址決定（下面的 activeTab）
 const baseTab = ref<'campaign' | 'history' | 'profile' | 'peers'>('campaign')
-// 承諾的呈現：卡片或表格（2026-09-23 維護者）。選擇記在瀏覽器；預渲染時沒有 window，用預設值
+// 承諾的呈現：卡片或表格（2026-09-23 維護者），只有舊分頁版（年度分頁開關關著）用，年度分頁一律卡片。
+// 選擇記在瀏覽器；預渲染時沒有 window，用預設值
 type CampaignView = 'cards' | 'table'
 const campaignView = ref<CampaignView>('cards')
 
@@ -712,11 +713,9 @@ usePageHead({
               :heading="t.heading"
               :policies="t.group.policies"
               :politician="politician"
-              :view="campaignView"
               :lookup-state="groupLookupState(t.group, t.scope)"
               :lookup-label="groupLookupLabel(t.group, t.scope)"
               @lookup="requestGroupLookup(t.group, t.scope)"
-              @set-view="setCampaignView"
             />
             <div v-if="!FOCUS_ON && tabSeen.campaign" v-show="activeTab === 'campaign'" :class="['space-y-6', panelClass('campaign')]" data-testid="profile-panel-campaign">
               <template v-if="campaignPledges.length > 0">

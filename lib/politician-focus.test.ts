@@ -114,6 +114,12 @@ Deno.test("接線：人物頁年度分頁走開關、卡片帶緞帶與灰卡；
   assert(panel.includes('<h3 class="sr-only">{{ heading }}</h3>'), "年度標題只給讀螢幕與搜尋引擎，畫面不顯示");
   const page = await read("pages/PoliticianProfile.vue");
   assert(page.includes("<PoliticianYearPanel"));
+  for (const gone of ["PolicyTable", "set-view", "AiLookupInline", "Table2"]) {
+    assert(!panel.includes(gone), `年度分頁只有卡片，不放卡片／表格切換：${gone}`);
+  }
+  const panelUse = page.match(/<PoliticianYearPanel[\s\S]*?\/>/)?.[0] ?? "";
+  assert(panelUse.includes(":lookup-state") && !panelUse.includes("campaignView") && !panelUse.includes("set-view"), "人物頁不把檢視方式傳進年度分頁");
+  assert(page.includes("<PolicyTable"), "開關關著時的舊分頁仍有表格檢視");
   assert(page.includes("FOCUS_ON && urlReady.value ? focusFallbackNotice("), "開關關著時不出提示");
   assert(!page.includes("focus-bar") && !page.includes("focus-other-terms"));
   for (const f of ["pages/ElectionPage.vue", "pages/Home.vue", "pages/PolicyTracking.vue", "pages/UserProfile.vue"]) {
