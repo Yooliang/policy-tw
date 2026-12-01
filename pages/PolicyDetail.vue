@@ -34,6 +34,8 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import type { BreadcrumbItem } from '../composables/usePageHead'
 import { electionRecordFor } from '../lib/election-peers'
 import { candidacyCrumbs, pkLinkFor } from '../lib/election-breadcrumbs'
+import { policySectionCrumbs } from '../lib/policy-crumbs'
+import { useDeskSection } from '../composables/useDeskSection'
 import { termTitle } from '../lib/election-wording'
 import { officeTitles } from '../lib/politician-office'
 import { electionOutcome } from '../lib/candidate-status'
@@ -135,20 +137,34 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
   return items
 })
 
+// 畫面上的麵包屑跟左欄大選單：「政見」組寫「政見 › 人名 › 標題」（lib/policy-crumbs.ts）。
+// 掛載後才換，預渲染與第一次 hydrate 是上面的選舉路徑；結構化資料一直用上面那一份
+const { section } = useDeskSection()
+const mounted = ref(false)
+onMounted(() => { mounted.value = true })
+const sectionCrumbs = computed(() => (mounted.value ? policySectionCrumbs(section.value, breadcrumbs.value) : null))
+const shownBreadcrumbs = computed<BreadcrumbItem[]>(() => sectionCrumbs.value ?? breadcrumbs.value)
+
 /**
- * 桌面細頁首：首頁 › 選舉名稱（連該場選舉全台頁）› 候選人姓名（連人物頁）› 政見標題（過長截斷、不可點）。
- * 規則：政見是選舉承諾（有 electionId 且是競選政見）→ 第二段是政見所屬那一屆的選舉名稱；
- * 任內政見（已當選者的施政，不是選舉承諾）→ 第二段改成該人那場參選的職位層級（職位層麵包屑，例「縣市長」），不掛選舉名稱。
+ * 桌面細頁首（Navbar 前面接「首頁」）：政見標題過長截斷、不可點。
+ * 左欄「政見」組：政見（連全部政見）› 人名（連人物頁）› 政見標題。
+ * 左欄「選舉」組：選舉名稱（連該場選舉全台頁）› 人名 › 政見標題。
+ * 選舉組裡政見是選舉承諾（有 electionId 且是競選政見）→ 第二段是政見所屬那一屆的選舉名稱；
+ * 不是競選政見 → 第二段改成該人那場參選的職位層級（職位層麵包屑，例「縣市長」），不掛選舉名稱。
  */
-watch([breadcrumbs, policy], ([items, p]) => {
+watch([breadcrumbs, policy, sectionCrumbs], ([items, p, bySection]) => {
   if (!p || items.length === 0) { setPageCrumbs(null); return }
+  const cut = (s: string) => (s.length > 24 ? `${s.slice(0, 24)}…` : s)
+  if (bySection) {
+    setPageCrumbs(bySection.map((c, i) => ({ label: i === bySection.length - 1 ? cut(c.name) : c.name, to: c.path })))
+    return
+  }
   const isCampaign = p.status === PolicyStatus.CAMPAIGN
   const election = items[0]
   const position = items.find(i => (i.path ?? '').includes('#'))
   const lead = isCampaign ? election : (position ?? election)
   const person = items[items.length - 2]
   const title = items[items.length - 1]
-  const cut = (s: string) => (s.length > 24 ? `${s.slice(0, 24)}…` : s)
   setPageCrumbs([
     ...(lead && lead !== person ? [{ label: lead.name, to: lead.path }] : []),
     ...(person ? [{ label: person.name, to: person.path }] : []),
@@ -544,7 +560,7 @@ async function copyCitation() {
         <RequestTaskNotice class="mt-3 ml-0 md:ml-44" :result="progressRequest.result.value" :error="progressRequest.error.value" on-dark />
       </template>
       <template #default>
-        <Breadcrumbs :items="breadcrumbs" />
+        <Breadcrumbs :items="shownBreadcrumbs" />
       </template>
     </Hero>
 
