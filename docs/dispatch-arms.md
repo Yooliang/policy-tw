@@ -120,7 +120,7 @@ priority_days = 屆基準 ＋ 層級 ＋ 種類 ＋ 流量提層（＋ 需求疊
 | `policy_elements_missing` | 政見缺要素欄位 |
 | `term_policy_missing` | 任內政見缺口（2026-11-30 起 2022 列重新啟用且只收當選者：`election_task_config.elected_only`，優先加 `priority_days`＝500 天，不含村里長與代表會；見 CLAUDE.md 同日條目） |
 | `duplicate_policy` / `duplicate_politician` | 重複政見／重複人物（同名合併；`target.cand_no_gap` 的同名合併任務會被號次插隊）。`duplicate_policy` 臂 `policy_dup`（2026-11-30 起）只在同人同屆同分類有標題正規化後 trigram ≥ 0.8 的一組才開題 |
-| `lineage_candidate` / `lineage_link_candidate` / `lineage_roles_missing` | 政見脈絡的候選、連結、角色缺口 |
+| `lineage_candidate` / `lineage_link_candidate` / `lineage_roles_missing` | 政見脈絡的候選、連結、角色缺口。**2026-12-01 起暫停派工**（脈絡重新規畫期間，`20261201070000_pause_lineage_arms.sql`）：`activity_overrides` 對 `lineage_candidates`／`lineage_links`／`lineage_roles` 各一列 `closed`，派工列由下一輪 seed 以 `window` 收回；在等驗票的交件照常驗完落庫；脈絡現況／立場／事件與交接不受影響。重開：`DELETE FROM activity_overrides WHERE created_by = 'lineage-pause-2026-12-01'` |
 | `candidacy_source_missing` | 參選紀錄缺來源；`target.kind` 為 `cand_no`（補號次）或 `cand_no_recheck`（複查），其餘為一般來源缺口 |
 | `roster_check` | 名冊對帳（中選會登記彙總 vs 我們的參選紀錄，多／缺／重複） |
 | `progress_stale` / `deadline_due` | 進度追蹤（逾期未更新、到期）；冷卻走設定表（第 2.5 節）；村里長不主動追進度，有人看才追（`20261009010000`：規則 5／24／36 以 `except_election_types=ARRAY['村里長']` 排除村里長；規則 45／46／47 對村里長設 `requires_traffic=true`，人物或政見進 `page_traffic_hot` 才開窗；`village-progress-cooling.test.ts`） |
