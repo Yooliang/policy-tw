@@ -295,7 +295,7 @@ function buildPageSnapshotRaw(to: RouteLocationNormalized, full: DataSnapshot): 
       return { ...base, verificationSources: full.verificationSources }
 
     case 'incumbents':
-      // 只帶首屏那一組（縣市長）；整份約 1,100 人由頁面掛載後自己讀（pages/Incumbents.vue）
+      // 只帶首屏那幾組（總統副總統、立委、縣市長）；整份約 1,100 人由頁面掛載後自己讀（pages/Incumbents.vue）
       return full.incumbentsPreview ? { ...base, incumbentsPreview: full.incumbentsPreview } : base
 
     default:

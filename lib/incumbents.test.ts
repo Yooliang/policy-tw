@@ -2,7 +2,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import {
   filterIncumbents, groupByLevel, incumbentsEnabled, incumbentsNavItem, incumbentsRouteMode, incumbentTitle,
   levelLabelOf, mapIncumbentRow, parseLevel, sortIncumbents, toPoliticianCard, countIncumbents,
-  incumbentRowsToShow, INCUMBENT_LEVELS, INCUMBENT_PREVIEW_TYPE,
+  incumbentRowsToShow, incumbentLinkQuery, INCUMBENT_LEVELS, INCUMBENT_PREVIEW_TYPES,
   type IncumbentRow, type RawIncumbentRow,
 } from "./incumbents.ts";
 import { sectionTabsFor, MOBILE_SECTION_TABS, policyExtraTabs } from "./mobile-section-tabs.ts";
@@ -45,7 +45,9 @@ Deno.test("開關開時：頁籤在「我的關注」之後、「數據分佈」
   assertEquals(policyExtraTabs(true).map((t) => t.label), ["現任人員"]);
 });
 
-Deno.test("層級對照：四種收、村里長與民代表不收", () => {
+Deno.test("層級對照：六種收、村里長與民代表不收", () => {
+  assertEquals(levelLabelOf("總統副總統"), "總統副總統");
+  assertEquals(levelLabelOf("立法委員"), "立法委員");
   assertEquals(levelLabelOf("縣市長"), "縣市長");
   assertEquals(levelLabelOf("縣市議員"), "議員");
   assertEquals(levelLabelOf("鄉鎮市長"), "鄉鎮市長");
@@ -108,9 +110,9 @@ Deno.test("資料列轉換：空值不長出空欄位、地名正規化", () => 
   assertEquals("electionId" in m, false);
 });
 
-Deno.test("預渲染那一組是縣市長，而且是畫面上的第一組", () => {
-  assertEquals(INCUMBENT_PREVIEW_TYPE, "縣市長");
-  assertEquals(INCUMBENT_LEVELS[0].electionType, INCUMBENT_PREVIEW_TYPE);
+Deno.test("預渲染帶的是畫面最上面連續的幾組（總統副總統、立委、縣市長）", () => {
+  assertEquals([...INCUMBENT_PREVIEW_TYPES], ["總統副總統", "立法委員", "縣市長"]);
+  assertEquals(INCUMBENT_LEVELS.slice(0, INCUMBENT_PREVIEW_TYPES.length).map((l) => l.electionType), [...INCUMBENT_PREVIEW_TYPES]);
 });
 
 Deno.test("畫哪些列：整份讀到前畫預渲染那一組（照畫面順序），讀到後換整份；整份是空的就是空的", () => {
@@ -136,4 +138,59 @@ Deno.test("網址 ?level=：只收四種層級，其他退回全部", () => {
   assertEquals(parseLevel("All"), "All");
   assertEquals(parseLevel("村里長"), "All");
   assertEquals(parseLevel(undefined), "All");
+});
+
+const central: IncumbentRow[] = [
+  row({ name: "蕭副", electionType: "總統副總統", region: "全國", position: "副總統候選人", electionId: 2024 }),
+  row({ name: "賴正", electionType: "總統副總統", region: "全國", position: "總統候選人", electionId: 2024 }),
+  row({ name: "原", electionType: "立法委員", region: "全國", subRegion: "平地原住民", electionId: 2024 }),
+  row({ name: "中二", electionType: "立法委員", region: "台中市", subRegion: "臺中市第02選區", electionId: 2024 }),
+  row({ name: "中一", electionType: "立法委員", region: "台中市", subRegion: "臺中市第01選區", electionId: 2024 }),
+  row({ name: "市長", electionType: "縣市長", region: "台中市", electionId: 2022 }),
+];
+
+Deno.test("中央兩層：排在縣市長之前、正位在副位前、全國的立委排在各縣市之後", () => {
+  assertEquals(sortIncumbents([...central].reverse()).map((r) => r.name), ["賴正", "蕭副", "中一", "中二", "原", "市長"]);
+  assertEquals(groupByLevel(sortIncumbents(central)).map((g) => g.label), ["總統副總統", "立法委員", "縣市長"]);
+  assertEquals(parseLevel("立法委員"), "立法委員");
+  assertEquals(parseLevel("總統副總統"), "總統副總統");
+});
+
+Deno.test("中央兩層：選了縣市只列該縣市的區域立委，總統副總統與全國的立委不列", () => {
+  assertEquals(filterIncumbents(central, { region: "台中市", level: "立法委員" }).map((r) => r.name), ["中二", "中一"]);
+  assertEquals(filterIncumbents(central, { region: "台中市", level: "總統副總統" }), []);
+  assertEquals(countIncumbents(central, { region: "All", level: "立法委員" }), 3);
+});
+
+Deno.test("中央兩層的職稱：副總統不寫成總統、原住民立委不寫成不分區", () => {
+  const title = (name: string) => officeTitles(toPoliticianCard(central.find((r) => r.name === name)!).offices);
+  assertEquals(title("賴正"), ["總統"]);
+  assertEquals(title("蕭副"), ["副總統"]);
+  assertEquals(title("中一"), ["台中市立委"]);
+  assertEquals(title("原"), ["平地原住民立委"]);
+  assertEquals(incumbentTitle(central[0]), "副總統");
+  assertEquals(incumbentTitle(row({ name: "x", electionType: "立法委員", region: "全國", subRegion: "不分區" })), "不分區立委");
+});
+
+Deno.test("點進人物頁：帶他現任任期那一屆；不知道哪一屆就不帶", () => {
+  assertEquals(incumbentLinkQuery(toPoliticianCard(central[0])), "election=2024");
+  assertEquals(incumbentLinkQuery(toPoliticianCard(row({ name: "x", electionId: 4 }))), "election=4");
+  assertEquals(incumbentLinkQuery(toPoliticianCard(row({ name: "x" }))), "");
+  const page = Deno.readTextFileSync(new URL("../pages/Incumbents.vue", import.meta.url));
+  assertEquals(page.includes(':link-query="incumbentLinkQuery"'), true);
+});
+
+Deno.test("舊視圖（沒有 position 欄）也讀得動", () => {
+  const raw: RawIncumbentRow = { politician_id: "u1", name: "某人", avatar_url: null, party: "無", election_type: "縣市長", region: "台南市", sub_region: null, start_date: "2022-12-25", election_id: 2022 };
+  assertEquals("position" in mapIncumbentRow(raw), false);
+  assertEquals(mapIncumbentRow({ ...raw, position: "副總統候選人" }).position, "副總統候選人");
+  assertEquals(Deno.readTextFileSync(new URL("./incumbents-load.ts", import.meta.url)).includes("const COLUMNS = '*'"), true);
+});
+
+Deno.test("視圖收的職位跟前端層級一致，security_invoker 照舊", () => {
+  const sql = Deno.readTextFileSync(new URL("../supabase/migrations/20261201060000_incumbents_central.sql", import.meta.url));
+  const list = sql.match(/o\.election_type IN \(([^)]*)\)/)?.[1] ?? "";
+  assertEquals([...list.matchAll(/'([^']+)'/g)].map((m) => m[1]), INCUMBENT_LEVELS.map((l) => l.electionType));
+  assertEquals(sql.includes("ALTER VIEW incumbent_cards SET (security_invoker = on);"), true);
+  assertEquals(sql.includes("GRANT SELECT ON incumbent_cards TO anon, authenticated;"), true);
 });

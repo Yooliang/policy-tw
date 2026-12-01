@@ -2,8 +2,8 @@
  * 現任人員列表頁（/incumbents，2026-11-30）的純邏輯：開關、層級對照、篩選與排序、轉成人物卡。
  * 不 import supabase client、不碰 Vue：建置端、瀏覽器與 deno 測試共用。
  *
- * 資料來源是視圖 incumbent_cards（migration 20261130230000）：現任（已就任且未卸任）的縣市長、縣市議員、鄉鎮市長、原民區長，一人一列。
- * 村里長與鄉鎮市民代表、原民區民代表人數太多，這一頁不列。
+ * 資料來源是視圖 incumbent_cards（migration 20261130230000，20261201060000 加中央兩層）：現任（已就任且未卸任）的總統副總統、立法委員、
+ * 縣市長、縣市議員、鄉鎮市長、原民區長，一人一列。村里長與鄉鎮市民代表、原民區民代表人數太多，這一頁不列。
  */
 import { participationLabel } from './participation-label.ts'
 import { normalizeRegionName } from './region-name.ts'
@@ -27,9 +27,7 @@ export function incumbentsRouteMode(on: boolean): 'page' | 'redirect' {
 
 export const INCUMBENTS_PATH = '/incumbents'
 export const INCUMBENTS_TITLE = '現任人員'
-export const INCUMBENTS_SUBTITLE = '各縣市首長與民意代表'
-/** 點進人物頁帶的參數（人物頁那邊另一支 PR 會接；現在帶著不會壞） */
-export const INCUMBENT_LINK_QUERY = 'election=2022'
+export const INCUMBENTS_SUBTITLE = '中央與各縣市的首長、民意代表'
 
 /** 導覽項目（左欄、手機抽屜、頁籤條共用）；關著回 null，各處就不會出現。 */
 export function incumbentsNavItem(on: boolean): { key: string; label: string; to: string } | null {
@@ -37,11 +35,16 @@ export function incumbentsNavItem(on: boolean): { key: string; label: string; to
 }
 
 export interface IncumbentLevel { label: string; electionType: string }
-/** 預渲染只帶首屏那一組的職位別（縣市長，二十幾位）；整份約 1,100 人由瀏覽器進頁後讀。 */
-export const INCUMBENT_PREVIEW_TYPE = '縣市長'
+/**
+ * 預渲染只帶畫面最上面那幾組（總統副總統、立法委員、縣市長，約一百多位），整份約 1,100 人由瀏覽器進頁後讀。
+ * 要從第一層連續往下帶：中間跳過一組，整份讀到時那一組會插進首屏中間。
+ */
+export const INCUMBENT_PREVIEW_TYPES: readonly string[] = ['總統副總統', '立法委員', '縣市長']
 
 /** 層級（由上到下）：畫面用 label，資料庫的職位別是 electionType。 */
 export const INCUMBENT_LEVELS: readonly IncumbentLevel[] = [
+  { label: '總統副總統', electionType: '總統副總統' },
+  { label: '立法委員', electionType: '立法委員' },
   { label: '縣市長', electionType: '縣市長' },
   { label: '議員', electionType: '縣市議員' },
   { label: '鄉鎮市長', electionType: '鄉鎮市長' },
@@ -50,7 +53,7 @@ export const INCUMBENT_LEVELS: readonly IncumbentLevel[] = [
 export const INCUMBENT_LEVEL_LABELS: readonly string[] = INCUMBENT_LEVELS.map((l) => l.label)
 export const ALL = 'All'
 
-/** 職位別 → 層級名稱；不在這四種的（村里長、民代表…）回 undefined＝這頁不列。 */
+/** 職位別 → 層級名稱；不在清單裡的（村里長、民代表…）回 undefined＝這頁不列。 */
 export function levelLabelOf(electionType: string | undefined | null): string | undefined {
   return INCUMBENT_LEVELS.find((l) => l.electionType === electionType)?.label
 }
@@ -66,6 +69,8 @@ export interface RawIncumbentRow {
   sub_region: string | null
   start_date: string
   election_id: number | null
+  /** 只有總統副總統有值（分正副用）；舊視圖沒有這一欄 */
+  position?: string | null
 }
 
 export interface IncumbentRow {
@@ -78,6 +83,7 @@ export interface IncumbentRow {
   subRegion?: string
   startDate: string
   electionId?: number
+  position?: string
 }
 
 export function mapIncumbentRow(r: RawIncumbentRow): IncumbentRow {
@@ -91,12 +97,16 @@ export function mapIncumbentRow(r: RawIncumbentRow): IncumbentRow {
     ...(r.sub_region ? { subRegion: r.sub_region } : {}),
     startDate: r.start_date,
     ...(typeof r.election_id === 'number' ? { electionId: r.election_id } : {}),
+    ...(r.position ? { position: r.position } : {}),
   }
 }
 
 export interface IncumbentFilter { region: string; level: string }
 
-/** 篩選：縣市（'All'＝全台）與層級（'All'＝全部）；不在四種層級的列一律不留。 */
+/**
+ * 篩選：縣市（'All'＝全台）與層級（'All'＝全部）；不在清單層級的列一律不留。
+ * 總統副總統與不分區、原住民立委的地區是「全國」，選了縣市就不列（立委只剩該縣市的區域立委）。
+ */
 export function filterIncumbents(rows: readonly IncumbentRow[], f: IncumbentFilter): IncumbentRow[] {
   const region = f.region === ALL ? ALL : normalizeRegionName(f.region)
   const type = f.level === ALL ? undefined : INCUMBENT_LEVELS.find((l) => l.label === f.level)?.electionType
@@ -110,11 +120,15 @@ export function filterIncumbents(rows: readonly IncumbentRow[], f: IncumbentFilt
 const levelRank = (t: string) => { const i = INCUMBENT_LEVELS.findIndex((l) => l.electionType === t); return i < 0 ? INCUMBENT_LEVELS.length : i }
 const countyRank = (c: string) => { const i = TAIWAN_COUNTIES.indexOf(c); return i < 0 ? TAIWAN_COUNTIES.length : i }
 
-/** 排序：層級（縣市長→議員→鄉鎮市長→區長）、縣市（六都在前）、鄉鎮、姓名。不改傳入的陣列。 */
+/** 副手排在正位後面 */
+const deputyRank = (position: string | undefined) => (position?.startsWith('副') ? 1 : 0)
+
+/** 排序：層級（INCUMBENT_LEVELS 的順序）、縣市（六都在前，「全國」在最後）、正副、鄉鎮或選區、姓名。不改傳入的陣列。 */
 export function sortIncumbents(rows: readonly IncumbentRow[]): IncumbentRow[] {
   return [...rows].sort((a, b) =>
     levelRank(a.electionType) - levelRank(b.electionType)
     || countyRank(a.region) - countyRank(b.region)
+    || deputyRank(a.position) - deputyRank(b.position)
     || (a.subRegion ?? '').localeCompare(b.subRegion ?? '', 'zh-Hant')
     || a.name.localeCompare(b.name, 'zh-Hant'))
 }
@@ -134,9 +148,9 @@ export function groupByLevel(rows: readonly IncumbentRow[]): Array<{ label: stri
     .filter((g) => g.rows.length > 0)
 }
 
-/** 職稱（「台北市長」「大林鎮長」「台北市議員」），沿用全站的組法。 */
+/** 職稱（「副總統」「台北市立委」「大林鎮長」），沿用全站的組法。 */
 export function incumbentTitle(r: IncumbentRow): string {
-  return participationLabel({ electionType: r.electionType, region: r.region, subRegion: r.subRegion })
+  return participationLabel({ electionType: r.electionType, region: r.region, subRegion: r.subRegion, position: r.position })
 }
 
 /** 左欄方塊格上的人數：給縣市（不看層級）或給層級（看目前縣市）。 */
@@ -160,11 +174,18 @@ export function toPoliticianCard(r: IncumbentRow): Politician {
       electionType: r.electionType,
       region: r.region,
       ...(r.subRegion ? { subRegion: r.subRegion } : {}),
+      ...(r.position ? { position: r.position } : {}),
     }],
   }
 }
 
-/** 網址 ?level= 的值：只收四種層級名稱，其他退回「全部」。 */
+/** 點進人物頁接的參數：他現任任期是哪一屆選舉產生的，人物頁就停在那一屆；不知道哪一屆就不帶。 */
+export function incumbentLinkQuery(person: Pick<Politician, 'offices'>): string {
+  const electionId = person.offices?.[0]?.electionId
+  return electionId ? `election=${electionId}` : ''
+}
+
+/** 網址 ?level= 的值：只收清單裡的層級名稱，其他退回「全部」。 */
 export function parseLevel(v: unknown): string {
   return typeof v === 'string' && INCUMBENT_LEVEL_LABELS.includes(v) ? v : ALL
 }

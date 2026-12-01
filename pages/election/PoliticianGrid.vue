@@ -34,8 +34,8 @@ const props = defineProps<{
    * 人物頁的「同選區候選人」用：整頁的 <img> 會被圖片搜尋當成本頁主圖，別人的臉不能掛在本人名下。選舉頁、鄉鎮頁是多人頁，照舊 <img>。
    */
   portraitAsBackground?: boolean
-  /** 點進人物頁時接在網址後面的參數（不含 ?），例如現任人員頁帶 election=2022；沒給就是原本的網址 */
-  linkQuery?: string
+  /** 點進人物頁時接在網址後面的參數（不含 ?），逐人算（現任人員頁帶他現任那一屆的 election=）；沒給或回空字串就是原本的網址 */
+  linkQuery?: (politician: Politician) => string
   /** 不印底部的承諾數色帶（現任人員頁：那一排印的是「這一屆參選的承諾」，跟現任名單無關） */
   hidePledgeCount?: boolean
   /**
@@ -105,6 +105,11 @@ const portraitGridClass = computed(() => props.columns === 2
  * 這裡另外標現任——看得出誰是爭取連任的現任者、誰是挑戰者。沒有現任職稱就不顯示。
  */
 const currentTitle = (p: Politician) => officeTitles(p.offices).join('、')
+
+const personLink = (p: Politician) => {
+  const query = props.linkQuery?.(p)
+  return query ? `/politician/${p.id}?${query}` : politicianLink(p.id, props.electionId, FOCUS_ON)
+}
 
 // 「N 項承諾」直接讀這個人這一屆的參選列（elections[].pledgeCount，資料庫每 5 分鐘刷新，人物一到數字就在），
 // 不載整份政見清單、也沒有掛載後的第二趟請求。沒有數字（資料庫還沒帶）只顯示破折號，不顯示一個錯的 0。
@@ -234,7 +239,7 @@ const splitNote = (note?: string): { text: string | null; url: string | null } =
         <div class="p-3 text-left flex-1">
           <!-- 真的 <a>：預渲染 HTML 才有選舉頁 → 候選人頁的連結給爬蟲走（stretched link，整張卡都點得到）-->
           <h4 class="text-base font-bold text-navy-900 group-hover:text-violet-700 transition-colors">
-            <router-link :to="linkQuery ? `/politician/${politician.id}?${linkQuery}` : politicianLink(politician.id, electionId, FOCUS_ON)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
+            <router-link :to="personLink(politician)" class="after:absolute after:inset-0 after:content-['']">{{ politician.name }}</router-link>
           </h4>
           <p class="text-xs text-slate-500 mt-0.5">{{ politician.party }}</p>
           <!-- 已登記、當選以外的參選狀態（可能參選、落選…）照舊文字標；已登記、當選與有號次的已經標在照片上 -->

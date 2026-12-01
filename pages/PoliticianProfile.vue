@@ -359,7 +359,7 @@ const activeTab = computed<string>({
 })
 const yearPanels = computed(() => yearTabList.value.map((tab) => {
   const list = [...policiesOfTab(personPolicies.value, tab)].sort((a, b) => policySortDate(b) - policySortDate(a))
-  const name = tab.electionId === null ? '' : getElectionById(tab.electionId)?.shortName ?? `${tab.label} 年`
+  const name = tab.electionId === null ? '' : getElectionById(tab.electionId)?.shortName ?? `${tab.year} 年`
   const group: PolicyGroup = { key: String(tab.electionId), label: null, electionId: tab.electionId, policies: list }
   const scope: LookupScope = tab.word === '政見' ? 'tenure' : 'pledge'
   return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name) }
