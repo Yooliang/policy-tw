@@ -119,5 +119,5 @@ Deno.test("接線：人物頁左欄與頁首麵包屑讀同一個目前屆別，
   assert(/const deskPersonNav = computed\(\(\) => \{\s*const v = viewed\.value/.test(page));
   assert(page.includes("watch([viewCrumbs, villageCrumb, crumbLevelTab]"));
   const nav = await Deno.readTextFile(new URL("../components/DeskExtNav.vue", import.meta.url));
-  assert(nav.includes("pledgeElection.value ?? personElection.value ?? getActiveElection()"));
+  assert(nav.includes("pledgeElection.value ?? personElection.value ?? routeElection.value ?? getActiveElection()"));
 });

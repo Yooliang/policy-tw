@@ -9,6 +9,8 @@ import { useGlobalState } from '../composables/useGlobalState'
 import { useDeskFilterPanel } from '../composables/useDeskFilterPanel'
 import { footerElections, taipeiDay } from '../lib/election-list'
 import { overviewItemOn } from '../lib/desk-sections'
+import { viewTabsFor } from '../lib/election-view-tabs'
+import { latestLocalElection } from '../lib/md/scope'
 import { electionPath } from '../lib/election-regions'
 import { electionSegment, electionYearOfDate } from '../lib/election-route'
 import { INCUMBENTS_ON, incumbentsNavItem } from '../lib/incumbents'
@@ -25,7 +27,7 @@ defineProps<{ drawer?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const route = useRoute()
-const { elections, getActiveElection } = useSupabase()
+const { elections, getActiveElection, getElectionBySegment } = useSupabase()
 const { electionNav, personNav, closeDeskDrawer } = useDeskNav()
 const { globalRegion, globalCategory } = useGlobalState()
 const { panel: filterPanel, togglePanel } = useDeskFilterPanel()
@@ -58,7 +60,9 @@ const ABOUT: DeskGroup[] = [
 
 // 人物頁跟著目前的年度分頁（掛載前 person 是 null，兩邊 HTML 一致）
 const personElection = computed(() => elections.value.find(e => e.id === person.value?.electionId))
-const activeElection = computed(() => pledgeElection.value ?? personElection.value ?? getActiveElection())
+// 選舉頁、矩陣頁：網址上那一場，不跳到別屆（網址在預渲染與瀏覽器端一樣，兩邊 HTML 一致）
+const routeElection = computed(() => (String(route.name).startsWith('election') && route.params.electionId ? getElectionBySegment(route.params.electionId) : undefined))
+const activeElection = computed(() => pledgeElection.value ?? personElection.value ?? routeElection.value ?? getActiveElection())
 const electionList = computed(() => footerElections(elections.value, taipeiDay(Date.now())))
 /** 選舉區的一般子項（不在選舉頁、或還沒掛載時）：內容類型連結＋選舉清單＋一覽 */
 const genericElection = computed<DeskGroup[]>(() => {
@@ -66,11 +70,10 @@ const genericElection = computed<DeskGroup[]>(() => {
   const base = e ? electionPath(electionSegment(e)) : '/elections'
   const groups: DeskGroup[] = []
   if (e) {
-    const v = (key: string, label: string, q: string): DeskItem => link(key, label, q ? `${base}?view=${q}` : base)
-    groups.push({
-      key: 'views', title: '內容類型',
-      blocks: [[v('politicians', '候選人', ''), v('pledges', '承諾', 'pledges'), v('comparison', 'PK', 'comparison')], [v('issues', '串聯', 'issues'), link('matrix', '矩陣', `${base}/matrix`)]],
-    })
+    const items = viewTabsFor(e.types).map((t) => link(t.key, t.short, t.key === 'politicians' ? base : `${base}?view=${t.key}`))
+    // 政見矩陣只有最新一屆定期地方選舉有（跟選舉頁同一個判斷）
+    const matrix = latestLocalElection(elections.value)?.id === e.id ? [link('matrix', '矩陣', `${base}/matrix`)] : []
+    groups.push({ key: 'views', title: '內容類型', blocks: [items.slice(0, 3), [...items.slice(3), ...matrix]].filter((b) => b.length > 0) })
   }
   groups.push({ key: 'elections', title: '選舉', blocks: [electionList.value.map(x => link(`e${x.id}`, x.shortName, electionPath(electionSegment(x))))] })
   return groups

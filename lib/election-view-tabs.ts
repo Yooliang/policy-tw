@@ -1,3 +1,4 @@
+import { isCentralElection } from './desk-level-groups'
 import { electionPath } from './election-regions'
 
 /**
@@ -15,6 +16,11 @@ export const VIEW_TABS: ReadonlyArray<{ key: ElectionViewMode; label: string; sh
   { key: 'comparison', label: '政見 PK', short: 'PK' },
   { key: 'issues', label: '議題串聯', short: '串聯' },
 ]
+
+/** 這一屆有哪些檢視頁籤：中央選舉（只選總統副總統、立法委員）沒有跨層級可以串，不放「串聯」 */
+export function viewTabsFor(types: readonly string[] | null | undefined): typeof VIEW_TABS {
+  return isCentralElection(types) ? VIEW_TABS.filter((v) => v.key !== 'issues') : VIEW_TABS
+}
 
 /**
  * 從別的頁回到選舉頁開某個檢視：預設的「候選人」不帶參數（跟 useRegionQuerySync 寫網址的規則一致）；

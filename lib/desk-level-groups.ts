@@ -24,6 +24,26 @@ export function levelTypesOfElection(types: readonly string[] | null | undefined
   return isCentralElection(types) ? CENTRAL_LEVEL_TYPES.filter(t => types!.includes(t)) : LEVEL_TAB_TYPES
 }
 
+/**
+ * 選舉頁停在哪個層級分頁：指定的（網址、點選）要是這一屆有的；否則取第一個。
+ * 中央選舉的縣市頁預設立法委員（那一頁講的是這個縣市；總統副總統不分縣市），全台頁預設總統副總統。
+ * 記住的地方分頁（例如縣市長）在中央選舉不在清單裡，自然不生效。
+ */
+export function activeLevelTab(levels: readonly string[], requested: string, region: string): string {
+  if (levels.includes(requested)) return requested
+  if (region !== 'All' && levels.includes(ElectionType.LEGISLATOR)) return ElectionType.LEGISLATOR
+  return levels[0]!
+}
+
+/** 選舉頁摘要裡「這一屆選什麼、怎麼看」那一句：照那一屆的職位寫 */
+export function electionScopeText(types: readonly string[] | null | undefined): string {
+  if (isCentralElection(types)) {
+    return `${levelTypesOfElection(types).join('、')}，${types!.includes(ElectionType.LEGISLATOR) ? '依縣市與選區查看' : '全國一場'}`
+  }
+  if (types?.length === 1) return `${displayLabel(types[0]!)}，依縣市查看`
+  return '縣市長、議員、鄉鎮市長到村里長，依縣市與鄉鎮篩選'
+}
+
 /** 顯示用名稱：鄉鎮市長→鄉鎮市區長、鄉鎮市民代表→鄉鎮市區民代表（只改畫面文字；資料庫值、錨點與比對一律用原名） */
 const DISPLAY_LABELS: Record<string, string> = { 鄉鎮市長: '鄉鎮市區長', 鄉鎮市民代表: '鄉鎮市區民代表' }
 export const displayLabel = (label: string) => DISPLAY_LABELS[label] ?? label

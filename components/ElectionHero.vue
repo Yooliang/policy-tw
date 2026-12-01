@@ -6,7 +6,8 @@ import Hero from './Hero.vue'
 import HeroAction from './HeroAction.vue'
 import GlobalRegionSelector from './GlobalRegionSelector.vue'
 import ElectionViewPills from './ElectionViewPills.vue'
-import { VIEW_TABS, type ElectionViewMode } from '../lib/election-view-tabs'
+import { viewTabsFor, type ElectionViewMode } from '../lib/election-view-tabs'
+import { isCentralElection } from '../lib/desk-level-groups'
 import { electionYearOfDate } from '../lib/election-route'
 import type { Election } from '../types'
 
@@ -34,6 +35,12 @@ defineEmits<{ select: [view: ElectionViewMode] }>()
 
 const TAB_ICONS = { politicians: LayoutGrid, pledges: Megaphone, issues: Layers, comparison: Scale }
 
+// 檢視頁籤與說明照這一屆選的職位（中央選舉沒有串聯、說明不講地方職位）
+const viewTabs = computed(() => viewTabsFor(props.election.types))
+const description = computed(() => isCentralElection(props.election.types)
+  ? '總統副總統與立法委員候選人的競選承諾。'
+  : '不僅是縣市長，我們深入記錄議員、鄉鎮代表等基層候選人的競選承諾。')
+
 // 選舉年份、Hero 背景圖片（依選舉年份）
 const electionYear = computed(() => electionYearOfDate(props.election.electionDate) ?? 0)
 const heroImages: Record<number, string> = {
@@ -55,7 +62,7 @@ const timeLeft = computed(() => {
   <section class="md:hidden relative flex min-h-[200px] flex-col justify-end bg-navy-900 pb-6 pt-6 text-white before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-24 before:bg-navy-900 overflow-visible" :style="{ backgroundImage: `url(${heroBackgroundImage})`, backgroundSize: 'cover', backgroundPosition: 'right center', backgroundRepeat: 'no-repeat' }" data-testid="mobile-hero">
     <div class="pointer-events-none absolute inset-0 bg-navy-900/80"></div>
     <div class="relative z-10 mb-3 px-4 text-[2rem] font-black leading-tight tracking-tight">{{ electionYear || election.electionDate.slice(0, 4) }} {{ county ? `${county}${mobileTownship ?? ''}` : '全台' }}<span class="block text-amber-400">候選人與政見</span></div>
-    <ElectionViewPills class="relative z-10" dark :view="view" :has-matrix="hasMatrix" :election-seg="electionSeg" :view-link="viewLink" @select="$emit('select', $event)" />
+    <ElectionViewPills class="relative z-10" dark :view="view" :tabs="viewTabs" :has-matrix="hasMatrix" :election-seg="electionSeg" :view-link="viewLink" @select="$emit('select', $event)" />
   </section>
   <!-- 桌面版（md 以上）：細標題列。檢視切換、縣市選擇都在左邊延伸欄，這裡不再重複膠囊與縣市選擇器 -->
   <section class="max-md:hidden flex items-center gap-4 border-b border-slate-200 bg-white px-6 py-4" data-testid="desk-hero">
@@ -92,13 +99,13 @@ const timeLeft = computed(() => {
         </div>
       </div>
     </template>
-    <template #description>不僅是縣市長，我們深入記錄議員、鄉鎮代表等基層候選人的競選承諾。</template>
+    <template #description>{{ description }}</template>
 
     <!-- Hero Actions: View Mode Tabs -->
     <template #actions>
       <!-- 檢視切換一律走 HeroAction：尺寸與間距跟全站動作區一致；手機用兩字短標讓四顆擠進一排 -->
       <HeroAction
-        v-for="v in VIEW_TABS" :key="v.key"
+        v-for="v in viewTabs" :key="v.key"
         :active="view === v.key"
         :to="viewLink ? viewLink(v.key) : undefined"
         @click="$emit('select', v.key)"

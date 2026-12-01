@@ -37,7 +37,7 @@ import { latestLocalElection } from '../lib/md/scope'
 
 import { useGlobalState } from '../composables/useGlobalState'
 import { isRunningCandidate } from '../lib/candidate-status'
-import { VIEW_MODES, VIEW_TABS, type ElectionViewMode } from '../lib/election-view-tabs'
+import { VIEW_MODES, viewTabsFor, type ElectionViewMode } from '../lib/election-view-tabs'
 import LoadError from '../components/LoadError.vue'
 import { canonicalPath, SITE_URL, usePageHead } from '../composables/usePageHead'
 import { candidateListItems, itemListLd, regionDescription, type LevelCount } from '../lib/seo'
@@ -60,7 +60,7 @@ import SwipeTabStrip from '../components/SwipeTabStrip.vue'
 import { useSwipeTabs, adjacentPanelClass } from '../composables/useSwipeTabs'
 import { useMobileShell, isMobileViewport } from '../composables/useMobileShell'
 import { useMobileHeader } from '../composables/useMobileHeader'
-import { levelCountyGroups, levelTabLabel, displayLabel, LEVEL_TAB_TYPES, type DeskItemMaker } from '../lib/desk-level-groups'
+import { activeLevelTab, electionScopeText, isCentralElection, levelCountyGroups, levelTabLabel, levelTypesOfElection, displayLabel, type DeskItemMaker } from '../lib/desk-level-groups'
 import { useDeskNav, type DeskGroup, type DeskItem, type DeskNavModel } from '../composables/useDeskNav'
 import { fileCache } from '../lib/map-data-cache'
 import { politicianLink } from '../lib/politician-focus'
@@ -107,6 +107,9 @@ const { globalRegion } = useGlobalState()
 
 // 網址上那一段：舊三屆是 id（/election/2022）、新增的選舉（補選、罷免、重行選舉）是 election_key（#344 第二階段 A，lib/election-route.ts）
 const election = computed(() => getElectionBySegment(route.params.electionId))
+// 中央選舉（只選總統副總統、立法委員）：層級分頁照這一屆的職位，沒有鄉鎮層與串聯（lib/desk-level-groups.ts）
+const isCentral = computed(() => isCentralElection(election.value?.types))
+const levelTabTypes = computed(() => levelTypesOfElection(election.value?.types))
 // 數字網址在選舉清單還沒載入時就先吃網址上的 id（預渲染與 hydrate 起手就能撈資料）；key 網址要等清單載入才找得到 id（NaN＝還沒有）
 const electionId = computed(() => {
   if (election.value) return election.value.id
@@ -172,7 +175,7 @@ async function loadElectionData(id: number, region: string, subRegion: string) {
   }
   // 名錄只有縣市頁要，而且跟卡片分開撈（它要列到村里長，卡片只到下一層）。
   // 不 await 在上面那個 try 裡：名錄慢或失敗都不該讓卡片等它或跟著掛掉。
-  if (region !== 'All' && subRegion === 'All') {
+  if (region !== 'All' && subRegion === 'All' && !isCentral.value) {
     loadTownshipDirectory(id, region)
   }
 }
@@ -248,6 +251,12 @@ watch(selectedSubRegion, () => {
 })
 
 const viewMode = ref<ElectionViewMode>('politicians')
+// 中央選舉沒有串聯檢視（舊連結 ?view=issues 落回候選人）
+watch([viewMode, isCentral], ([view, central]) => { if (central && view === 'issues') viewMode.value = 'politicians' }, { immediate: true })
+// 總統副總統是全國一組：停在中央選舉的縣市頁也要載（分層載入的縣市層沒有它）
+watch([electionId, selectedRegion, isCentral], ([id, region, central]) => {
+  if (typeof window !== 'undefined' && central && id && region !== 'All') loadPoliticiansByElection(id, 'All', 'All', [ElectionType.PRESIDENT]).catch(() => {})
+}, { immediate: true })
 // 從串聯切到別的檢視：串聯期間跳過的參選人、政見、選舉區在這裡補載
 watch(viewMode, (now, before) => {
   if (before !== 'issues' || now === 'issues' || !electionId.value) return
@@ -274,6 +283,8 @@ const comparisonPick = ref('')
 // 舊的 ?region=、?sub= 進來會換成路徑的寫法（正見.tw 上 Worker 已經先 301 過了，這裡接住 web.app 與站內舊連結）
 /** 議員／代表的選區快篩（內容區晶片列）；放在這裡是因為要寫進網址（?area=，從矩陣回來時帶回選區），後面的說明見 toggleDistrict */
 const selectedDistrict = ref<string>('All')
+// 換到另一場選舉時清掉選區晶片：同一個縣市的議員「第01選舉區」帶到立委頁會把名單篩光（初次載入不清，網址的 ?area= 照舊）
+watch(electionId, (_id, before) => { if (Number.isFinite(before)) selectedDistrict.value = 'All' })
 useRegionQuerySync({
   routeName: ['election', 'election-region', 'election-township'],
   regionPath: {
@@ -423,7 +434,8 @@ function sortPoliticians<T extends Politician>(list: T[]): T[] {
 
 // 取得選定縣市的鄉鎮市區（合併所有來源）
 const availableSubRegions = computed(() => {
-  if (selectedRegion.value === 'All') return []
+  // 中央選舉不分鄉鎮：不列鄉鎮層的選項與連結
+  if (selectedRegion.value === 'All' || isCentral.value) return []
   const subRegions = new Set<string>()
 
   // 1. 從 politicians 取得（鄉鎮市長、代表、村里長等），排除選舉區格式
@@ -506,9 +518,9 @@ const filteredPoliticians = computed(() => {
   return sortPoliticians(result)
 })
 
+// 總統副總統是全國一組：不受縣市、鄉鎮篩選
 const presidentPoliticians = computed(() =>
-  filteredPoliticians.value
-    .filter(c => getElectionType(c) === ElectionType.PRESIDENT)
+  sortPoliticians(electionPoliticians.value.map(withCurrentElectionData).filter(c => getElectionType(c) === ElectionType.PRESIDENT))
     .sort((a, b) => {
       // 總統候選人排在副總統候選人前面
       const aIsVice = a.position?.includes('副') ? 1 : 0
@@ -715,9 +727,9 @@ const nextLevelSections = computed(() => sectionsOf(levelPlan.value.nextLevel))
 const districtPanels = computed(() => viewMode.value !== 'politicians' ? [] : [...thisLevelSections.value, ...nextLevelSections.value]
   .filter(sec => (sec.spec.display === 'district' || sec.spec.type === '鄉鎮市民代表') && !sec.empty && sec.chips.length > 1)
   .map(sec => ({ type: sec.spec.type, title: displayLabel(sec.spec.label), chips: sec.chips })))
-/** 選區晶片的短寫：「第01選舉區」「湖口鄉第01選舉區」都顯示成「第01區」（篩選仍用完整的 subRegion） */
+/** 選區晶片的短寫：「第01選舉區」「湖口鄉第01選舉區」「臺北市第01選區」都顯示成「第01區」（篩選仍用完整的 subRegion） */
 function shortDistrict(d: string): string {
-  return d.replace(/^.*?(第\d+)選舉區$/, '$1區')
+  return d.replace(/^.*?(第\d+)選舉?區$/, '$1區')
 }
 
 /**
@@ -855,6 +867,7 @@ function matchesMobileTab(politician: Politician): boolean {
   if (t !== a && t !== INDIGENOUS_ALIAS[a]) return false
   if (selectedVillage.value !== 'All' && a === ElectionType.CHIEF && !sameRegionName(data.village, selectedVillage.value)) return false
   if (selectedDistrict.value !== 'All' && (a === ElectionType.COUNCILOR || a === ElectionType.REPRESENTATIVE) && data.subRegion !== selectedDistrict.value) return false
+  if (selectedDistrict.value !== 'All' && a === ElectionType.LEGISLATOR && !sameDistrict(data.subRegion, selectedDistrict.value)) return false
   return true
 }
 // 桌面版也走層級分頁面板（見 panelLayout），掛載後一律套用
@@ -867,9 +880,12 @@ const allCampaignPolicies = computed(() =>
     if (p.status !== PolicyStatus.CAMPAIGN || !belongsToThisElection(p) || !electionPoliticianIds.value.has(p.politicianId)) return false
     const politician = politicianById.value.get(p.politicianId)
     if (!politician) return false
-    if (selectedRegion.value !== 'All' && !sameRegionName(politician.region, selectedRegion.value)) return false
-    // 鄉鎮市區篩選（議員透過對應表查詢選舉區）
-    if (selectedSubRegion.value !== 'All' && selectedRegion.value !== 'All') {
+    // 總統副總統不分縣市；中央選舉的立委看那一屆登記的縣市（人物自己的地區可能是後來的別屆）
+    const nationwide = isCentral.value && mobileActiveType.value === ElectionType.PRESIDENT
+    const area = isCentral.value ? (withCurrentElectionData(politician) as Politician).region : politician.region
+    if (!nationwide && selectedRegion.value !== 'All' && !sameRegionName(area, selectedRegion.value)) return false
+    // 鄉鎮市區篩選（議員透過對應表查詢選舉區）；中央選舉沒有鄉鎮層
+    if (!isCentral.value && selectedSubRegion.value !== 'All' && selectedRegion.value !== 'All') {
       if (getElectionType(politician) === ElectionType.COUNCILOR) {
         const electoralDistrict = getElectoralDistrictByTownship(selectedRegion.value, selectedSubRegion.value, electionYear.value)
         if (electoralDistrict && !sameDistrict(politician.subRegion, electoralDistrict)) return false
@@ -965,9 +981,9 @@ function poolForLevel(level: ElectionType) {
   return listByBallotNo(currentElectionPoliticians.value.filter(c => {
     const type = getElectionType(c)
     if (!(type === level || (!type && level === ElectionType.MAYOR))) return false
-    if (selectedRegion.value !== 'All' && !sameRegionName(c.region, selectedRegion.value)) return false
-    // 鄉鎮市區篩選：議員透過對應表查選舉區；鄉鎮層級直接比；全縣層級不套用
-    if (selectedSubRegion.value !== 'All' && selectedRegion.value !== 'All' && !COUNTY_WIDE_LEVELS.includes(level)) {
+    if (selectedRegion.value !== 'All' && level !== ElectionType.PRESIDENT && !sameRegionName(c.region, selectedRegion.value)) return false
+    // 鄉鎮市區篩選：議員透過對應表查選舉區；鄉鎮層級直接比；全縣層級與中央選舉不套用
+    if (!isCentral.value && selectedSubRegion.value !== 'All' && selectedRegion.value !== 'All' && !COUNTY_WIDE_LEVELS.includes(level)) {
       if (type === ElectionType.COUNCILOR) {
         const electoralDistrict = getElectoralDistrictByTownship(selectedRegion.value, selectedSubRegion.value, electionYear.value)
         if (electoralDistrict && !sameDistrict(c.subRegion, electoralDistrict)) return false
@@ -1146,7 +1162,7 @@ usePageHead({
         heads: { label: '縣市長', names: countyHeadNames.value },
       })
     }
-    return `${election.value.name}（投票日 ${election.value.electionDate}）候選人名單與競選承諾：總統、立委、縣市長到議員、鄉鎮市長、村里長，依縣市與鄉鎮篩選，比較政見。`
+    return `${election.value.name}（投票日 ${election.value.electionDate}）候選人名單與競選承諾：${electionScopeText(election.value.types)}，比較政見。`
   },
   // 縣市頁的候選人清單（schema.org ItemList，#461）：職位、號次、姓名排序，最多 100 位，完整人數放 numberOfItems
   jsonLd: () => {
@@ -1168,8 +1184,9 @@ usePageHead({
 const { openDrawer } = useMobileShell()
 const { setCrumbs } = useMobileHeader()
 
-const MOBILE_TAB_TYPES: string[] = LEVEL_TAB_TYPES
+// 分頁清單照這一屆的職位（地方屆固定五個；中央選舉是總統副總統、立法委員）
 const TAB_NEEDS: Record<string, 'county' | 'sub' | 'village'> = {
+  [ElectionType.PRESIDENT]: 'county', [ElectionType.LEGISLATOR]: 'county',
   [ElectionType.MAYOR]: 'county', [ElectionType.COUNCILOR]: 'county',
   [ElectionType.TOWNSHIP_MAYOR]: 'sub', [ElectionType.REPRESENTATIVE]: 'sub', [ElectionType.CHIEF]: 'village',
 }
@@ -1179,9 +1196,9 @@ const TAB_NEEDS: Record<string, 'county' | 'sub' | 'village'> = {
  * 而且分頁條與區塊標題是兩個名稱來源（區塊標題直接用 POSITIONS 的 label），只改一邊不會生效——現在兩處都走這個函式。
  */
 function mobileTypeLabel(type: string): string { return levelTabLabel(type, selectedRegion.value) }
-const mobileTabs = computed(() => MOBILE_TAB_TYPES.map(t => ({ key: t, label: mobileTypeLabel(t), dim: appointedTabs.value.has(t) })))
-const mobileActiveType = computed(() => MOBILE_TAB_TYPES.includes(mobileTab.value) ? mobileTab.value : MOBILE_TAB_TYPES[0]!)
-const mobileIndex = computed(() => Math.max(0, MOBILE_TAB_TYPES.indexOf(mobileActiveType.value)))
+const mobileTabs = computed(() => levelTabTypes.value.map(t => ({ key: t, label: mobileTypeLabel(t), dim: appointedTabs.value.has(t) })))
+const mobileActiveType = computed(() => activeLevelTab(levelTabTypes.value, mobileTab.value, selectedRegion.value))
+const mobileIndex = computed(() => Math.max(0, levelTabTypes.value.indexOf(mobileActiveType.value)))
 function setMobileTab(key: string) { mobileTab.value = key }
 
 /** 直轄市的山地原住民區（鄉鎮市長／代表分頁在直轄市只列這些）：看有沒有原住民區長／區代表的候選人 */
@@ -1203,7 +1220,9 @@ function pickFor(type: string): MobilePick | null {
   // 2026-10-31 小良哥：鄉鎮與村里的預設都是「全部」，各分頁一開就直接列出參選人；
   // 唯一例外是村里長分頁沒選鄉鎮：全台先挑縣市、選了縣市先挑鄉鎮（鄉鎮選了就是該鄉鎮全部村里，依村里分組）
   // 全台時：只有縣市長分頁直接列人（依縣市分組）；其餘四個分頁先挑縣市，不列全台灣的人
-  if (selectedRegion.value === 'All' && type !== ElectionType.MAYOR) return { level: 'county', title: '選擇縣市', options: [...TAIWAN_COUNTIES] }
+  if (selectedRegion.value === 'All' && type !== ElectionType.MAYOR && type !== ElectionType.PRESIDENT) {
+    return { level: 'county', title: type === ElectionType.LEGISLATOR ? '區域立委依選區劃分，請選擇縣市' : '選擇縣市', options: [...TAIWAN_COUNTIES] }
+  }
   if (type !== ElectionType.CHIEF) return null
   if (selectedSubRegion.value === 'All') {
     // 鄉鎮層一律列該縣市全部鄉鎮市區（不依有沒有該類選舉過濾）；沒有該類選舉的區，內容區顯示「無此類選舉」，定位照樣設定
@@ -1369,12 +1388,30 @@ function pickLocation(level: 'county' | 'sub' | 'village', value: string) {
   else selectedVillage.value = value
 }
 
+/** 中央選舉換到某縣市（或全台）時要停的分頁：總統副總統不分縣市，挑了縣市就是要看那裡的立委；其餘維持目前層級 */
+function countyLinkWithTab(county: string): RouteLocationRaw {
+  const type = mobileActiveType.value
+  const tab = type === ElectionType.PRESIDENT && county !== 'All' && levelTabTypes.value.includes(ElectionType.LEGISLATOR) ? ElectionType.LEGISLATOR : type
+  return { path: electionPath(electionSeg.value, county), query: { ...tabQuery(), tab } }
+}
+/** 延伸欄挑縣市：地方屆照舊；中央選舉把分頁寫進網址，換頁後停在對的層級 */
+function pickCounty(county: string) {
+  if (isCentral.value) void router.replace(countyLinkWithTab(county))
+  else pickLocation('county', county)
+}
+/** 中央選舉的立委在全台頁看承諾：沒有全台名單可列，請先選縣市（PK 的同一個提示在 PK 自己的「先選縣市」區塊裡） */
+const needsCountyGuide = computed(() => isCentral.value && selectedRegion.value === 'All' && mobileActiveType.value === ElectionType.LEGISLATOR && viewMode.value === 'pledges')
+/** 中央選舉全台的立委 PK：同樣給縣市連結 */
+const pkCountyLinks = computed(() => isCentral.value && selectedRegion.value === 'All' && mobileActiveType.value === ElectionType.LEGISLATOR)
+
 /** 手機版各分頁的內容（定位夠了才有）；人從已載入的資料取，鄉鎮與村里層級用現成的 levelPlan 區塊 */
 function sectionFor(type: string): LevelSection | null {
   if (pickFor(type)) return null
   if (selectedRegion.value === 'All' && NATIONWIDE_TYPES[type]) return nationwideSection(type)
   if (selectedSubRegion.value === 'All' && TAB_NEEDS[type] !== 'county' && type !== ElectionType.COUNCILOR) return allSubSection(type)
-  if (type === ElectionType.MAYOR) return buildSection(positionSpec(type)!)
+  if (type === ElectionType.MAYOR || type === ElectionType.PRESIDENT) return buildSection(positionSpec(type)!)
+  // 立委（挑好縣市之後）：依選舉區分組＋選區晶片，跟議員同一個排法
+  if (type === ElectionType.LEGISLATOR) return buildSection({ ...positionSpec(type)!, display: 'district' })
   if (type === ElectionType.COUNCILOR) {
     // 整個縣市的議員（不照鄉鎮縮小），依選區分組
     const spec = positionSpec(type)!
@@ -1480,7 +1517,7 @@ const mobileChipRows = computed<MobileChip[][]>(() => {
   // 選區：優先用選區快取（data/tw-districts，2026 登記名冊），沒有才用參選資料推；快取的標籤對回參選資料的寫法（臺／台）
   const districtRow = (): MobileChip[] => {
     const code = type === ElectionType.COUNCILOR ? rasterCountyCode.value : rasterTownCode.value
-    const cached = districtCacheApplies.value && code ? (type === ElectionType.COUNCILOR ? districtCache.value?.council : districtCache.value?.rep)?.[code] : undefined
+    const cached = districtCacheApplies.value && code && type !== ElectionType.LEGISLATOR ? (type === ElectionType.COUNCILOR ? districtCache.value?.council : districtCache.value?.rep)?.[code] : undefined
     const live = s && !s.empty ? s.chips : []
     const list = cached && cached.length > 0 ? cached.map(d => live.find(x => normName(x) === normName(d)) ?? d) : live
     if (list.length < 2) return []
@@ -1491,10 +1528,11 @@ const mobileChipRows = computed<MobileChip[][]>(() => {
   }
   // 全台的議員／鄉鎮市區長／代表／村里長分頁：內容區已經是縣市選擇區，不再重複一排縣市晶片
   if (selectedRegion.value === 'All' && type !== ElectionType.MAYOR) return []
+  if (type === ElectionType.PRESIDENT) return [] // 全國一組，沒有地區可切
   let row: MobileChip[]
   if (selectedRegion.value === 'All') row = countyRow()
   else if (type === ElectionType.MAYOR) row = countyRow()
-  else if (type === ElectionType.COUNCILOR) row = districtRow()
+  else if (type === ElectionType.COUNCILOR || type === ElectionType.LEGISLATOR) row = districtRow()
   else if (selectedSubRegion.value === 'All' || type === ElectionType.TOWNSHIP_MAYOR) row = [chipOf('All', '全部', allSub.value && selectedSubRegion.value === 'All', () => pickAll('sub')), ...pickRow('sub', mobileSubOptions.value, selectedSubRegion.value, subPopulated())]
   else if (type === ElectionType.REPRESENTATIVE) row = districtRow()
   else row = [chipOf('All', '全部', allVillage.value && selectedVillage.value === 'All', () => pickAll('village')), ...pickRow('village', siteNames(rasterVillages.value, availableVillages.value), selectedVillage.value, villagePopulated())]
@@ -1534,7 +1572,7 @@ watch([pkGroup, viewMode], ([g, vm]) => {
   if (t !== mobileActiveType.value) return
   if (t === ElectionType.CHIEF) { if (selectedVillage.value === 'All') selectedVillage.value = g.label }
   else if (t === ElectionType.TOWNSHIP_MAYOR) { if (selectedSubRegion.value === 'All') pickLocation('sub', g.label) }
-  else if (t === ElectionType.COUNCILOR || t === ElectionType.REPRESENTATIVE) {
+  else if (t === ElectionType.COUNCILOR || t === ElectionType.REPRESENTATIVE || t === ElectionType.LEGISLATOR) {
     const chip = (mobileChipRows.value[0] ?? []).find(c => c.key !== 'All' && c.key.endsWith(g.label))
     if (chip && selectedDistrict.value === 'All') selectedDistrict.value = chip.key
   }
@@ -1585,7 +1623,7 @@ const mobilePanelOf = (type: string): MobilePanel => ({ type, pick: pickFor(type
 const mobileVisited = ref<string[]>([])
 const mobileRenderTypes = computed(() => {
   const set = new Set([...mobileVisited.value, mobileActiveType.value])
-  return MOBILE_TAB_TYPES.filter(t => set.has(t))
+  return levelTabTypes.value.filter(t => set.has(t))
 })
 const mobileLive = computed(() => Object.fromEntries(mobileRenderTypes.value.map(t => [t, mobilePanelOf(t)])) as Record<string, MobilePanel>)
 const mobilePanelKey = computed(() => `${electionId.value}|${selectedRegion.value}|${selectedSubRegion.value}`)
@@ -1601,7 +1639,7 @@ const mobilePanels = computed<MobilePanel[]>(() => {
   const src = mobileStale.value ? mobileLastGood.value! : mobileLive.value
   return mobileRenderTypes.value.map(t => src[t] ?? { type: t, pick: null, section: null, emptyText: '載入中…' })
 })
-const mobileAdjacent = (type: string) => adjacentPanelClass(MOBILE_TAB_TYPES.indexOf(type) - mobileIndex.value)
+const mobileAdjacent = (type: string) => adjacentPanelClass(levelTabTypes.value.indexOf(type) - mobileIndex.value)
 let mobilePrerenderTimer: ReturnType<typeof setTimeout> | undefined
 const mobilePrerenderIdle = (fn: () => void) => {
   const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
@@ -1617,8 +1655,8 @@ watch([mobileReady, mobileActiveType, mobilePanelKey], ([ready, type, key]) => {
   // 閒置預畫相鄰分頁：等瀏覽器閒下來（requestIdleCallback，逾時 3 秒仍要畫）才掛，且一次只掛一個分頁，不跟首屏、捲動搶主執行緒
   const run = () => {
     if (mobilePanelKey.value !== key) return
-    const i = MOBILE_TAB_TYPES.indexOf(mobileActiveType.value)
-    const want = [MOBILE_TAB_TYPES[i - 1], MOBILE_TAB_TYPES[i + 1]].filter((t): t is string => !!t && !mobileVisited.value.includes(t))
+    const i = levelTabTypes.value.indexOf(mobileActiveType.value)
+    const want = [levelTabTypes.value[i - 1], levelTabTypes.value[i + 1]].filter((t): t is string => !!t && !mobileVisited.value.includes(t))
     if (want.length === 0) return
     mobileVisited.value = [...mobileVisited.value, want[0]!]
     if (want.length > 1) mobilePrerenderTimer = setTimeout(() => { mobilePrerenderIdle(run) }, 600)
@@ -1641,14 +1679,15 @@ function prefetchAdjacent() {
   const key = `${electionId.value}|${selectedRegion.value}|${mobileActiveType.value}`
   if (key === prefetchKey) return
   prefetchKey = key
-  const i = MOBILE_TAB_TYPES.indexOf(mobileActiveType.value)
-  for (const t of [MOBILE_TAB_TYPES[i - 1], MOBILE_TAB_TYPES[i + 1]]) {
+  const i = levelTabTypes.value.indexOf(mobileActiveType.value)
+  for (const t of [levelTabTypes.value[i - 1], levelTabTypes.value[i + 1]]) {
     if (!t) continue
     const types = t === ElectionType.CHIEF ? [ElectionType.CHIEF] : t === ElectionType.REPRESENTATIVE ? [ElectionType.REPRESENTATIVE, ElectionType.INDIGENOUS_DISTRICT_REP] : null
     if (types) loadPoliticiansByElection(electionId.value, selectedRegion.value, 'All', types).catch(() => {})
   }
 }
-watch([mobileReady, mobileActiveType, selectedRegion, selectedSubRegion], () => { mobilePrerenderIdle(prefetchAdjacent) }, { immediate: true })
+// 預渲染（沒有 window）不排：mobilePrerenderIdle 會讀 window
+watch([mobileReady, mobileActiveType, selectedRegion, selectedSubRegion], () => { if (typeof window !== 'undefined') mobilePrerenderIdle(prefetchAdjacent) }, { immediate: true })
 
 // 縣市層以下有定位時，縣市長與議員的資料也要在（分層載入只撈「這一層＋下一層」，直接開鄉鎮網址不會有縣市層）
 function ensureCountyLevelLoaded() {
@@ -1690,10 +1729,12 @@ onBeforeUnmount(() => setCrumbs(null))
 // localStorage 記住上次的定位（縣市、鄉鎮、村里）：網址是全台、沒有任何定位時，手機版啟動後套回上次的；讀寫都包 try/catch
 const LOCATION_KEY = 'zj.location'
 function saveLocation() {
+  if (isCentral.value) return // 中央選舉的定位與分頁不寫進記憶，免得蓋掉地方屆記住的鄉鎮與分頁
   try { localStorage.setItem(LOCATION_KEY, JSON.stringify({ region: selectedRegion.value, sub: selectedSubRegion.value, village: selectedVillage.value, tab: mobileTab.value, area: selectedDistrict.value })) } catch { /* 無痕或封鎖時略過 */ }
 }
 function restoreLocation() {
-  if (!isMobileViewport() || routeRegion.value || selectedRegion.value !== 'All') return
+  // 中央選舉不套用地方屆記住的定位：套了就會跳離全台的總統副總統頁
+  if (isCentral.value || !isMobileViewport() || routeRegion.value || selectedRegion.value !== 'All') return
   try {
     const saved = JSON.parse(localStorage.getItem(LOCATION_KEY) || 'null') as { region?: string; sub?: string; village?: string } | null
     if (!saved?.region || !isCounty(saved.region)) return
@@ -1712,14 +1753,14 @@ const deskNavModel = computed<DeskNavModel>(() => {
   // 在縣市層的分頁（縣市長／議員）點鄉鎮或村里＝想看更下層：順手換到對應的分頁
   const toLevel = (type: string) => { if (needsSub || (type === ElectionType.CHIEF && TAB_NEEDS[mobileActiveType.value] !== 'village')) setMobileTab(type) }
   const groups: DeskGroup[] = []
-  const views = VIEW_TABS.map(v => item(v.key, v.short, viewMode.value === v.key, () => { viewMode.value = v.key }))
+  const views = viewTabsFor(election.value?.types).map(v => item(v.key, v.short, viewMode.value === v.key, () => { viewMode.value = v.key }))
   const matrix: DeskItem[] = hasMatrix.value ? [{ key: 'matrix', label: '矩陣', active: false, to: `/election/${electionSeg.value}/matrix` }] : []
-  groups.push({ key: 'views', title: '內容類型', blocks: [views.slice(0, 3), [...views.slice(3), ...matrix]] })
+  groups.push({ key: 'views', title: '內容類型', blocks: [views.slice(0, 3), [...views.slice(3), ...matrix]].filter(b => b.length > 0) })
   const make: DeskItemMaker = (kind, key, label, active, dim) => kind === 'level'
     ? { ...item(key, label, active, () => setMobileTab(key)), dim }
-    : item(key, label, active, () => pickLocation('county', key))
+    : item(key, label, active, () => pickCounty(key))
   // 串聯只認縣市，不放層級那組
-  groups.push(...levelCountyGroups(mobileActiveType.value, selectedRegion.value, make, t => appointedTabs.value.has(t)).filter(g => viewMode.value !== 'issues' || g.key !== 'levels'))
+  groups.push(...levelCountyGroups(mobileActiveType.value, selectedRegion.value, make, t => appointedTabs.value.has(t), levelTabTypes.value).filter(g => viewMode.value !== 'issues' || g.key !== 'levels'))
   // 鄉鎮／村里／選區的選擇不在延伸欄：桌面與手機一樣放在內容區最上面的晶片列（2026-10-31）
   return { title: `${electionYear.value || ''} 選舉`.trim(), groups }
 })
@@ -1813,7 +1854,7 @@ useSwipeTabs(swipeEl, {
 
       <div v-if="viewMode === 'politicians'" class="animate-fade-in">
         <!-- 首長職位的上任／接任一行字；前端開關 VITE_OFFICE_HANDOVER 沒開就不畫、不發請求 -->
-        <OfficeHandover v-if="selectedRegion !== 'All'" :region="selectedRegion" :sub-region="selectedSubRegion" />
+        <OfficeHandover v-if="selectedRegion !== 'All' && !isCentral" :region="selectedRegion" :sub-region="selectedSubRegion" />
         <!-- 排序（純圖示）：預設有號次照號次、沒有就姓名筆畫；不讓活動量決定誰排第一 -->
         <div class="flex justify-end mb-2 md:hidden">
           <SortIcons v-model="sortMode" :options="SORT_OPTIONS" />
@@ -1959,11 +2000,19 @@ useSwipeTabs(swipeEl, {
         </div>
       </div>
 
+      <!-- 中央選舉全台的立委承諾：先選縣市（真連結） -->
+      <section v-if="needsCountyGuide" class="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center" data-testid="central-county-guide">
+        <p class="mb-3 font-bold text-slate-700">區域立委依選區劃分，請選擇縣市</p>
+        <div class="flex flex-wrap justify-center gap-1.5">
+          <RouterLink v-for="county in TAIWAN_COUNTIES" :key="county" :to="countyLinkWithTab(county)" class="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-600 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700">{{ county }}</RouterLink>
+        </div>
+      </section>
+
       <!-- VIEW: Pledges -->
       <div v-if="viewMode === 'pledges'" ref="pledgeListTop" class="flex justify-end mb-4 scroll-mt-24 md:invisible md:mb-0 md:h-0">
         <SortIcons v-model="pledgeSort" :options="PLEDGE_SORT_OPTIONS" />
       </div>
-      <div v-if="viewMode === 'pledges'" class="animate-fade-in grid grid-cols-1 md:[grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))] gap-6">
+      <div v-if="viewMode === 'pledges' && !needsCountyGuide" class="animate-fade-in grid grid-cols-1 md:[grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))] gap-6">
         <PolicyCard
           v-for="policy in pagedCampaignPolicies"
           :key="policy.id"
@@ -1974,8 +2023,8 @@ useSwipeTabs(swipeEl, {
       <!-- 整份政見是進到這個檢視才載的：載完之前不能說「尚無承諾」 -->
       <LoadError v-if="viewMode === 'pledges' && !policiesReady && policiesLoadFailed" inline message="承諾暫時讀不到" data-testid="pledges-error" @retry="retry()" />
       <p v-else-if="viewMode === 'pledges' && !policiesReady" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pledges-loading">承諾載入中…</p>
-      <p v-else-if="viewMode === 'pledges' && pagedCampaignPolicies.length === 0 && !loading" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400" data-testid="pledges-empty">尚無承諾</p>
-      <Pagination v-if="viewMode === 'pledges'" :page="pledgePage" :total-pages="pledgeTotalPages" @update:page="goPledgePage" />
+      <p v-else-if="viewMode === 'pledges' && !needsCountyGuide && pagedCampaignPolicies.length === 0 && !loading" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400" data-testid="pledges-empty">尚無承諾</p>
+      <Pagination v-if="viewMode === 'pledges' && !needsCountyGuide" :page="pledgePage" :total-pages="pledgeTotalPages" @update:page="goPledgePage" />
 
       <!-- VIEW: Issues -->
       <div v-if="viewMode === 'issues'" class="space-y-8 animate-fade-in">
@@ -2012,9 +2061,17 @@ useSwipeTabs(swipeEl, {
         <!-- 縣市由上方的縣市選擇器、鄉鎮與選區由右側面板決定，PK 不另做一組；範圍還不夠就提示去哪裡選 -->
         <div v-if="pkMissing" class="text-center py-16 text-slate-500 border border-dashed border-slate-300 rounded-xl" data-testid="pk-pick-region">
           <Swords :size="48" class="mx-auto mb-4 opacity-50" />
-          <p v-if="pkMissing === 'county'" class="font-bold text-slate-700">先選擇縣市</p>
-          <p v-else class="font-bold text-slate-700">先在左側選擇鄉鎮市區</p>
-          <p class="text-sm mt-1">{{ levelLabel(pkLevel) }}的政見 PK 是一個{{ pkMissing === 'county' ? '縣市' : '鄉鎮市區' }}一場，選好之後就會並排這一場的參選人。</p>
+          <template v-if="pkCountyLinks">
+            <p class="font-bold text-slate-700">區域立委依選區劃分，請選擇縣市</p>
+            <div class="mt-3 flex flex-wrap justify-center gap-1.5 px-4" data-testid="central-county-guide">
+              <RouterLink v-for="county in TAIWAN_COUNTIES" :key="county" :to="countyLinkWithTab(county)" class="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-600 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700">{{ county }}</RouterLink>
+            </div>
+          </template>
+          <template v-else>
+            <p v-if="pkMissing === 'county'" class="font-bold text-slate-700">先選擇縣市</p>
+            <p v-else class="font-bold text-slate-700">先在左側選擇鄉鎮市區</p>
+            <p class="text-sm mt-1">{{ levelLabel(pkLevel) }}的政見 PK 是一個{{ pkMissing === 'county' ? '縣市' : '鄉鎮市區' }}一場，選好之後就會並排這一場的參選人。</p>
+          </template>
         </div>
         <LoadError v-else-if="!policiesReady && policiesLoadFailed" inline message="政見暫時讀不到" data-testid="pk-error" @retry="retry()" />
         <p v-else-if="!policiesReady" class="rounded-xl border border-dashed border-slate-300 bg-white py-16 text-center text-sm font-bold text-slate-400 animate-pulse" data-testid="pk-loading">政見載入中…</p>
