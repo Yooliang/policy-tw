@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import { VIEW_TABS, type ElectionViewMode } from '../lib/election-view-tabs'
+import type { ElectionViewMode, VIEW_TABS } from '../lib/election-view-tabs'
 
 /**
  * 手機版的檢視模式小膠囊（候選人／承諾／串聯／PK／矩陣）：取代手機上整塊深色標題區，一行、可橫向滑。
@@ -8,6 +8,8 @@ import { VIEW_TABS, type ElectionViewMode } from '../lib/election-view-tabs'
  */
 const props = defineProps<{
   view: ElectionViewMode | 'matrix'
+  /** 這一屆有哪些檢視頁籤（lib/election-view-tabs.ts 的 viewTabsFor） */
+  tabs: typeof VIEW_TABS
   hasMatrix: boolean
   electionSeg: string
   viewLink?: (view: ElectionViewMode) => RouteLocationRaw
@@ -23,7 +25,7 @@ const OFF = props.dark ? 'border-white/25 bg-white/10 text-white' : 'border-slat
 
 <template>
   <div class="flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-no-swipe data-testid="view-pills">
-    <template v-for="v in VIEW_TABS" :key="v.key">
+    <template v-for="v in tabs" :key="v.key">
       <!-- 候選人｜承諾｜PK ‖ 串聯｜矩陣：前三個一組、後兩個一組，中間一條細直線 -->
       <span v-if="v.key === 'issues'" class="my-1.5 w-px shrink-0" :class="dark ? 'bg-white/30' : 'bg-slate-300'" aria-hidden="true" data-testid="view-pills-divider"></span>
       <RouterLink v-if="viewLink" :to="viewLink(v.key)" :class="[BASE, view === v.key ? ON : OFF]">{{ v.short }}</RouterLink>

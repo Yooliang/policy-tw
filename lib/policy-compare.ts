@@ -124,7 +124,7 @@ export function pkGroups<T extends ComparePerson>(people: readonly T[], election
 
 /**
  * PK 要比哪一場＝跟目前共用定位走（2026-10-31 正式站 bug：楠梓區村里長晶片選五常里，PK 卻是久昌里）：
- *   村里長＝選中的村里；鄉鎮市長＝選中的鄉鎮（組名就是鄉鎮）；縣市長＝空（頁面範圍已定）；其餘（議員、代表）＝選區晶片的組名。
+ *   村里長＝選中的村里；鄉鎮市長＝選中的鄉鎮（組名就是鄉鎮）；縣市長、總統副總統＝空（範圍已定）；其餘（議員、立委、代表）＝選區晶片的組名。
  * 沒選（全部）回空字串。
  */
 export function pkLocationLabel(
@@ -133,7 +133,7 @@ export function pkLocationLabel(
 ): string {
   if (electionType === '村里長') return loc.village !== 'All' ? loc.village : ''
   if (electionType === '鄉鎮市長') return loc.subRegion !== 'All' ? loc.subRegion : ''
-  if (electionType === '縣市長') return ''
+  if (electionType === '縣市長' || electionType === '總統副總統') return ''
   return loc.districtLabel
 }
 

@@ -28,7 +28,7 @@ export const UNLABELED_DISTRICT = '選區待補'
  */
 const COUNCIL_RE = /^第\d{2}選舉區$/
 const TOWNSHIP_DISTRICT_RE = /^.+[區鄉鎮市]第\d{2}選舉區$/
-const LEGISLATOR_RE = /^..[縣市]第\d{2}選區$/
+const LEGISLATOR_RE = /^(..[縣市])?第\d{2}選區$/
 const AT_LARGE = ['不分區', '平地原住民', '山地原住民']
 
 export function isFormalDistrict(label: string, electionType?: string): boolean {
