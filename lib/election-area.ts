@@ -15,6 +15,23 @@
  */
 
 import { isFormalDistrict } from './district-grouping'
+import { normalizeRegionName } from './region-name'
+
+/**
+ * 候選人卡片上的地區那一行：「縣市 縣市以下」。立委的選區名本身就帶縣市（「臺中市第01選區」），
+ * 前面再印一次縣市是重複（2026-12-01：「台中市 臺中市第01選區」），只印選區；「臺」「台」視為同一個字。
+ * 只有立委這樣做，其他職位照舊。
+ */
+export function cardAreaText(
+  electionType: string | undefined,
+  region: string | undefined,
+  below: string | undefined,
+): string | null {
+  const county = normalizeRegionName(region)
+  const districtOnly = electionType === '立法委員' && !!county && normalizeRegionName(below).startsWith(county)
+  const out = (districtOnly ? [below] : [region, below]).filter(Boolean).join(' ')
+  return out || null
+}
 
 export const COUNTY_LEVEL_ELECTION_TYPES: readonly string[] = ['總統副總統', '縣市長', '縣市議員', '立法委員']
 

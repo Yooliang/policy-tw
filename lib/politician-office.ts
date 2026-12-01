@@ -33,6 +33,19 @@ const TYPE_RANK: Record<string, number> = {
 const rankOf = (t?: string): number => (t && TYPE_RANK[t] !== undefined ? TYPE_RANK[t] : 9)
 
 /**
+ * 總統副總統的任期列分不出正位副位（任期表只有職位類別），照同一屆、同一類別的參選紀錄補上職位，
+ * 職稱才組得出「副總統」（2026-12-01：副總統的卡片寫成「現任 總統」）。其他職位、找不到紀錄的原樣回傳。
+ */
+export function withOfficePosition(
+  office: PoliticianOffice,
+  elections: ReadonlyArray<Pick<PoliticianElectionData, 'electionId' | 'electionType' | 'position'>>,
+): PoliticianOffice {
+  if (office.electionType !== '總統副總統') return office
+  const position = elections.find((e) => e.electionId === office.electionId && e.electionType === office.electionType)?.position
+  return position ? { ...office, position } : office
+}
+
+/**
  * 現任職稱，可能多個，位階高的在前。
  *
  * politician_offices 給的是「當選了、而且任期還沒結束」的席次。同一個人跨屆都當選時會有兩列

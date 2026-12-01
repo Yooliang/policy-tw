@@ -119,6 +119,8 @@ export interface PoliticianOffice {
   village?: string;
   /** 卸任日（任期最後一天） */
   termEnd?: string;
+  /** 只有總統副總統帶：任期表分不出正副，從同一屆的參選紀錄補（lib/politician-office.ts 的 withOfficePosition） */
+  position?: string;
 }
 
 export enum PoliticianStatus {

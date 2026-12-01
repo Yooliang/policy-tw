@@ -23,8 +23,8 @@ export function participationLabel(e: ParticipationLike): string {
   const sub = (e.subRegion || '').trim()
   switch (e.electionType) {
     case '總統副總統':
-      // 正副總統分得出來就留著（存的就是這兩種之一）
-      return e.position === '副總統候選人' ? '副總統' : '總統'
+      // 正副總統分得出來就留著：存的是「副總統候選人」，經 mapPolitician 組過一次的是「副總統」，兩種都認（再組一次不能變回總統）
+      return e.position?.startsWith('副總統') ? '副總統' : '總統'
     case '立法委員':
       return !region || region === '全國' ? '不分區立委' : `${region}立委`
     case '縣市長':
