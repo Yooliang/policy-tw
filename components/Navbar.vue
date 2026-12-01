@@ -8,6 +8,7 @@ import AppearanceMenu from './AppearanceMenu.vue'
 import { useDeskNav } from '../composables/useDeskNav'
 import { useSupabase } from '../composables/useSupabase'
 import { useDeskSection } from '../composables/useDeskSection'
+import { DEFAULT_PERSON_ENTRY } from '../lib/person-entry'
 import MobileDrawer from './MobileDrawer.vue'
 import { useMobileShell } from '../composables/useMobileShell'
 import { useMobileHeader } from '../composables/useMobileHeader'
@@ -87,7 +88,8 @@ const deskHasExt = computed(() => deskSection.value !== null)
 interface DeskCrumb { label: string; to?: string; go?: () => void }
 const deskCrumbs = computed<DeskCrumb[]>(() => {
   const list: DeskCrumb[] = [{ label: '首頁', to: '/' }]
-  const sec = deskSection.value
+  // 人物頁的麵包屑只跟年度分頁，不隨從哪裡進來換組（左欄才換，lib/person-entry.ts）
+  const sec = route.name === 'politician' ? DEFAULT_PERSON_ENTRY : deskSection.value
   if (!sec || sec === 'home') return [{ label: '正見' }]
   // 候選人頁、政見詳情頁：頁面自己算好的路徑（選舉名稱 › 地區 › 人物 › 政見標題）
   if (mounted.value && pageCrumbs.value && (route.name === 'politician' || route.name === 'policy')) {

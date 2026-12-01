@@ -1,6 +1,7 @@
 import type { Router, RouteRecordRaw } from 'vue-router'
 import { useGlobalState } from '../composables/useGlobalState'
 import { useSupabase } from '../composables/useSupabase'
+import { recordPersonEntry } from '../composables/usePersonEntry'
 import type { PageSnapshot } from '../lib/ssg/page-data'
 import { INCUMBENTS_ON, INCUMBENTS_PATH, incumbentsRouteMode } from '../lib/incumbents'
 import { handleChunkLoadError, isChunkLoadError, setPendingPath } from '../lib/chunk-reload'
@@ -255,6 +256,13 @@ export function installRouterGuards(router: Router): void {
     setPendingPath(to.fullPath)
   })
   router.afterEach(() => setPendingPath(null))
+
+  // 人物頁左欄依進入頁面換組：換頁完成後把入口記進這一筆瀏覽紀錄（lib/person-entry.ts）；預渲染不記
+  if (!import.meta.env.SSR) {
+    router.afterEach((to, from, failure) => {
+      if (!failure) recordPersonEntry(to, from)
+    })
+  }
 
   // 選舉頁的候選人清單提早發（2026-10-31 載入順序優化）：不等頁面元件的 chunk 載完與 onMounted。
   // 放在 beforeEach 是為了跟 chunk 下載並行；元件掛載後的 loadPoliticiansByElection 會接手同一個 promise。
