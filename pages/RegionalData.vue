@@ -50,7 +50,7 @@ const { openPanel } = useDeskFilterPanel()
 
 // 縣市（全站共用）↔ 網址 ?region=
 // 分類是全站共用狀態：本頁內容只依地區，但左欄與方塊格的分類值跟其他兩頁同一份，網址也一併帶著
-useRegionQuerySync({ routeName: 'regional-data', extra: { category: queryField(globalCategory, 'All') } })
+useRegionQuerySync({ routeName: 'regional-data', extra: { category: queryField(globalCategory, 'All', { shared: true }) } })
 
 const region = computed(() => globalRegion.value)
 const scopeLabel = computed(() => (region.value === ALL_REGIONS ? '全台' : region.value))
