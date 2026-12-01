@@ -15,15 +15,15 @@ import { useSupabase } from '../composables/useSupabase'
 import { ALL_REGIONS } from '../lib/policy-region'
 import { loadIncumbents } from '../lib/incumbents-load'
 import {
-  ALL, INCUMBENT_LEVEL_LABELS, INCUMBENT_LINK_QUERY, INCUMBENTS_SUBTITLE, INCUMBENTS_TITLE,
-  countIncumbents, filterIncumbents, groupByLevel, incumbentRowsToShow, sortIncumbents, toPoliticianCard,
+  ALL, INCUMBENT_LEVEL_LABELS, INCUMBENTS_SUBTITLE, INCUMBENTS_TITLE,
+  countIncumbents, filterIncumbents, groupByLevel, incumbentLinkQuery, incumbentRowsToShow, sortIncumbents, toPoliticianCard,
   type IncumbentRow,
 } from '../lib/incumbents'
 
 /**
- * 現任人員（2026-11-30）：跟選舉區候選人列表同一種人物卡，只列現任（任期還開著）的縣市長、議員、鄉鎮市長、區長。
+ * 現任人員（2026-11-30）：跟選舉區候選人列表同一種人物卡，只列現任（任期還開著）的總統副總統、立法委員、縣市長、議員、鄉鎮市長、區長。
  * 縣市沿用全站共用的地區篩選；左欄「分類」在這頁改成「層級」。整份名單進頁才讀（2 次請求）；
- * 預渲染帶標題與縣市長那一組（快照的 incumbentsPreview），整份讀到之後換掉。人數要整份讀到才顯示。
+ * 預渲染帶標題與最上面幾個層級（快照的 incumbentsPreview），整份讀到之後換掉。人數要整份讀到才顯示。
  */
 const { globalRegion, setGlobalRegion } = useGlobalState()
 const { level } = useIncumbentLevel()
@@ -67,7 +67,7 @@ const counter = {
 
 usePageHead({
   title: INCUMBENTS_TITLE,
-  description: '各縣市首長與民意代表的現任名單：縣市長、縣市議員、鄉鎮市長、區長，依縣市與層級篩選，點進人物看他的政見與進度。',
+  description: '現任名單：總統副總統、立法委員、縣市長、縣市議員、鄉鎮市長、區長，依縣市與層級篩選，點進人物看他的政見與進度。',
 })
 </script>
 
@@ -110,7 +110,7 @@ usePageHead({
 
       <LoadError v-if="failed" inline message="現任名單暫時載入不了" @retry="load" />
       <template v-else>
-        <PoliticianGrid v-for="g in groups" :key="g.label" :politicians="g.people" :title="g.label" :link-query="INCUMBENT_LINK_QUERY" hide-pledge-count />
+        <PoliticianGrid v-for="g in groups" :key="g.label" :politicians="g.people" :title="g.label" :link-query="incumbentLinkQuery" hide-pledge-count />
         <div v-if="loading" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3" aria-hidden="true">
           <div v-for="n in 12" :key="n" class="bg-white rounded-xl border border-slate-200 aspect-[3/4] animate-pulse"></div>
         </div>
