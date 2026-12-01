@@ -59,7 +59,7 @@ const showCheckpointsOnly = computed({
 
 // 縣市（全站共用）與分類 ↔ 網址 ?region=&category=，區域資料頁的「進入 XX 追蹤頁」就是靠這個
 useRegionQuerySync({ routeName: 'tracking', extra: {
-  category: queryField(selectedCategory, 'All'),
+  category: queryField(selectedCategory, 'All', { shared: true }),
   view: queryField(view, 'all', { allowed: ['all', 'mine'] as const }),
   focus: queryField(focus, 'all', { allowed: ['all', 'progress', 'due'] as const }),
 } })

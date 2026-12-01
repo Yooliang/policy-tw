@@ -24,7 +24,7 @@ const { openPanel } = useDeskFilterPanel()
 const searchTerm = ref('')
 
 // 縣市（全站共用，本頁只影響選擇器顯示）與分類 ↔ 網址 ?region=&category=
-useRegionQuerySync({ routeName: 'analysis', extra: { category: queryField(selectedCategory, 'All') } })
+useRegionQuerySync({ routeName: 'analysis', extra: { category: queryField(selectedCategory, 'All', { shared: true }) } })
 
 /** 脈絡：中央層級的在每個縣市都列（全國的事每個縣市都受影響）；照層級（中央 → 縣市 → 鄉鎮）、地方、標題排 */
 const LEVEL_ORDER = { national: 0, county: 1, township: 2 } as const

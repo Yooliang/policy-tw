@@ -30,7 +30,7 @@ const { level } = useIncumbentLevel()
 const { openPanel } = useDeskFilterPanel()
 
 useRegionQuerySync({ routeName: 'incumbents', extra: {
-  level: queryField(level, ALL, { allowed: [ALL, ...INCUMBENT_LEVEL_LABELS] as const }),
+  level: queryField(level, ALL, { allowed: [ALL, ...INCUMBENT_LEVEL_LABELS] as const, shared: true }),
 } })
 
 const { incumbentsPreview } = useSupabase()
