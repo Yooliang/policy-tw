@@ -337,6 +337,13 @@ function peerDistrictOf(rec: PoliticianElectionData | undefined): string {
   const area = districtParts(rec).filter(Boolean).join(' ')
   return `${officeElectionName(rec.electionId) ?? getElectionById(rec.electionId)?.shortName ?? rec.electionId}・${area}・${rec.electionType ?? ''}`
 }
+// 年度分頁裡的段落標題只寫選區：年份與職位分頁列已經看得到。選區本身帶縣市名（立委「臺中市第07選區」）就不再疊一次縣市
+function peerAreaOf(rec: PoliticianElectionData | undefined): string {
+  if (!rec) return ''
+  const [county = '', ...rest] = districtParts(rec).filter(Boolean)
+  const detail = rest.join(' ')
+  return detail.replace(/臺/g, '台').startsWith(county.replace(/臺/g, '台')) ? detail : [county, detail].filter(Boolean).join(' ')
+}
 // 舊分頁版的「同選區候選人」分頁；年度分頁版沒有這一頁，恆為空
 const peers = computed(() => (FOCUS_ON ? [] : peersFor(primaryRecord.value)))
 const peerDistrict = computed(() => peerDistrictOf(primaryRecord.value))
@@ -363,7 +370,7 @@ const yearPanels = computed(() => yearTabList.value.map((tab) => {
   const scope: LookupScope = tab.word === '政見' ? 'tenure' : 'pledge'
   // 他那一屆的同選區候選人：那一屆的名單撈到了才有（打開過的年度）
   const record = runningRecordOf(politician.value, tab.electionId)
-  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name), peerRecord: record, peers: peersFor(record), peerTitle: `同選區候選人・${peerDistrictOf(record)}` }
+  return { tab, group, scope, heading: tab.electionId === null ? '未標註屆別' : termTitleOf(tab.electionId, tab.word ?? '', name), peerRecord: record, peers: peersFor(record), peerTitle: `同選區候選人 · ${peerAreaOf(record)}` }
 }))
 const activeYear = computed<YearTab | undefined>(() => yearTabList.value.find((t) => t.key === activeTab.value))
 // 要撈哪一場的名單：年度分頁版＝打開的那一年（基本資料、未標屆別沒有）；舊分頁版＝最新一屆
