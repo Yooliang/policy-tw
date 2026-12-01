@@ -39,14 +39,6 @@ export function canCheckFulfillment(input: FulfillmentGateInput, today: string =
 }
 
 /**
- * 那一屆的任期開始了沒（任期開始日當天起算）：本人現任公職裡有這一屆的任期，或當選、投完票而且任期開始日已到。
- * 就是上面競選承諾那一條規則，人物頁的屆別標籤（lib/politician-focus.ts）共用，不另寫一套。
- */
-export function isTermUnderway(input: Omit<FulfillmentGateInput, 'isCampaign'>, today: string = taipeiToday()): boolean {
-  return canCheckFulfillment({ ...input, isCampaign: true }, today)
-}
-
-/**
  * 政見頁與深度分析頁共用：從政見、人物、選舉日組出判斷輸入。人物還沒載入＝沒有參選紀錄，自然判不顯示。
  */
 export function canCheckFulfillmentOfPolicy(
