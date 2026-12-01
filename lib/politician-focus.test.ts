@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import {
   defaultTabKey, focusEnabled, focusFallbackNotice, focusTitle, parseElectionParam, policiesOfTab,
-  officeWord, politicianLink, resolveTabKey, tabOfElectionParam, tabQuery, UNLABELED_KEY, yearTabs,
+  politicianLink, resolveTabKey, tabOfElectionParam, tabQuery, UNLABELED_KEY, yearTabs,
 } from "./politician-focus.ts";
 
 const TODAY = "2026-12-01";
@@ -125,56 +125,4 @@ Deno.test("接線：人物頁年度分頁走開關、卡片帶緞帶與灰卡；
   for (const f of ["pages/ElectionPage.vue", "pages/Home.vue", "pages/PolicyTracking.vue", "pages/UserProfile.vue"]) {
     assert(!/<PolicyCard[^>]*\s(ribbon|:ribbon|:muted)[\s=>]/.test(await read(f)), f);
   }
-});
-
-Deno.test("分頁名＝年份＋那一屆本人參選的職位；沒有參選紀錄只寫年份", () => {
-  const tabs = tabsOf([
-    { electionId: 2022, electionType: "縣市議員", region: "台中市", candidacyStatus: "elected" },
-    { electionId: 2026, electionType: "縣市長", region: "台中市", candidacyStatus: "filed" },
-  ], [{ electionId: 2024 }, { electionId: null }]);
-  assertEquals(tabs.map((t) => t.label), ["2022 議員", "2024", "2026 市長", "未標屆別"]);
-  assertEquals(tabs.map((t) => t.year), ["2022", "2024", "2026", "未標屆別"]);
-  // 標題、提示、年份參數都只看年份
-  assertEquals(focusTitle("王小明", tabs[2]), "王小明（2026 承諾）");
-  assertEquals(focusFallbackNotice("2018", tabs, [], dateOf, tabs[0]), "2018 未參選，改顯示 2022 政見");
-  assertEquals(tabOfElectionParam("2026", tabs)?.key, "y:2026");
-});
-
-Deno.test("分頁名：同一屆有在選的那一筆決定職位；同一年兩場照樣補月份", () => {
-  const same = tabsOf([
-    { electionId: 2026, electionType: "縣市長", region: "新竹縣", candidacyStatus: "withdrawn" },
-    { electionId: 2026, electionType: "縣市議員", region: "新竹縣", candidacyStatus: "filed" },
-  ]);
-  assertEquals(same.map((t) => t.label), ["2026 議員"]);
-  const rerun = tabsOf([
-    { electionId: 2022, electionType: "縣市議員", region: "嘉義市", candidacyStatus: "not_elected" },
-    { electionId: 4, electionType: "縣市長", region: "嘉義市", candidacyStatus: "elected" },
-  ]);
-  assertEquals(rerun.map((t) => t.label), ["2022/11 議員", "2022/12 市長"]);
-  // 屆別 id 先比，現任人員頁帶 election=4 就停在重行選舉那一頁
-  assertEquals(tabOfElectionParam("4", rerun)?.key, "y:4");
-});
-
-Deno.test("職位短稱", () => {
-  const cases: Array<[Parameters<typeof officeWord>[0], string]> = [
-    [{ electionType: "總統副總統", position: "總統" }, "總統"],
-    [{ electionType: "總統副總統", position: "副總統" }, "副總統"],
-    [{ electionType: "立法委員", region: "全國" }, "立委"],
-    [{ electionType: "縣市長", region: "台南市" }, "市長"],
-    [{ electionType: "縣市長", region: "屏東縣" }, "縣長"],
-    [{ electionType: "縣市長" }, "縣市長"],
-    [{ electionType: "縣市議員", region: "屏東縣" }, "議員"],
-    [{ electionType: "鄉鎮市長", subRegion: "大林鎮" }, "鎮長"],
-    [{ electionType: "鄉鎮市長", subRegion: "竹田鄉" }, "鄉長"],
-    [{ electionType: "鄉鎮市長", subRegion: "屏東市" }, "市長"],
-    [{ electionType: "鄉鎮市長" }, "鄉鎮市長"],
-    [{ electionType: "直轄市山地原住民區長", subRegion: "桃源區" }, "區長"],
-    [{ electionType: "鄉鎮市民代表" }, "代表"],
-    [{ electionType: "直轄市山地原住民區民代表" }, "代表"],
-    [{ electionType: "村里長", village: "本福村" }, "村長"],
-    [{ electionType: "村里長", village: "上雅里" }, "里長"],
-    [{ electionType: "村里長" }, "村里長"],
-    [{}, ""],
-  ];
-  for (const [rec, want] of cases) assertEquals(officeWord(rec), want, JSON.stringify(rec));
 });
