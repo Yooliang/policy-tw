@@ -26,7 +26,9 @@ export function participationLabel(e: ParticipationLike): string {
       // 正副總統分得出來就留著：存的是「副總統候選人」，經 mapPolitician 組過一次的是「副總統」，兩種都認（再組一次不能變回總統）
       return e.position?.startsWith('副總統') ? '副總統' : '總統'
     case '立法委員':
-      return !region || region === '全國' ? '不分區立委' : `${region}立委`
+      // 地區是「全國」的有兩種：原住民立委（sub_region 寫平地／山地原住民）照類別寫，其餘是不分區
+      if (!region || region === '全國') return sub.endsWith('原住民') ? `${sub}立委` : '不分區立委'
+      return `${region}立委`
     case '縣市長':
       return region ? `${region}長` : '縣市長'
     case '縣市議員':
