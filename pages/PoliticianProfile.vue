@@ -50,6 +50,8 @@ import { defaultTabKey, focusFallbackNotice, focusTitle, isYearKey, policiesOfTa
 import { FOCUS_ON } from '../lib/politician-focus-flag'
 // 側欄的「請 AI 幫忙查」區塊（四顆針對這個人的功能鈕都在那裡），錨點仍保留供深連結使用
 const AI_LOOKUP_SECTION_ID = 'ai-lookup'
+// 分頁列每一顆分頁的共用樣式：手機最緊、中寬度次之，2xl（1536px）以上才用大字寬間距
+const TAB_BASE = 'pb-3 sm:pb-4 px-1.5 sm:px-3 2xl:px-6 font-bold text-[15px] sm:text-base 2xl:text-lg flex items-center whitespace-nowrap shrink-0 transition-all relative'
 
 const route = useRoute()
 const router = useRouter()
@@ -684,28 +686,29 @@ usePageHead({
       <OfficeHandover :politician-id="politician.id" />
       <div class="text-left group/sw" ref="swipeEl" data-testid="swipe-area">
         <div>
-          <!-- 四個分頁在手機上會被擠成直排（2026-09-20 截圖）：手機不放數字與圖示、縮內距，標籤用短字（承諾／政見／基本資料／候選人，維護者 2026-09-30 的四字限制現在是兩字），390px 寬一排放得下 -->
-          <div data-chrome-follow class="flex border-b border-slate-200 mb-6 overflow-x-auto max-md:sticky max-md:top-14 max-md:z-30 max-md:-mx-4 max-md:px-4 max-md:bg-slate-50">
+          <!-- 四個分頁在手機上會被擠成直排（2026-09-20 截圖）：手機不放同選區的數字與圖示、縮內距，標籤用短字（承諾／政見／基本資料／候選人）。
+               中寬度（右欄出現時內容區只剩約 660px）縮字級與間距；年度多到仍放不下就換行，不橫向捲、不切掉分頁 -->
+          <div data-chrome-follow data-testid="profile-tabs" class="flex flex-wrap gap-y-2 border-b border-slate-200 mb-6 max-md:sticky max-md:top-14 max-md:z-30 max-md:-mx-4 max-md:px-4 max-md:bg-slate-50">
             <template v-if="FOCUS_ON">
-              <button v-for="t in yearPanels" :key="t.tab.key" type="button" data-testid="year-tab" :aria-pressed="activeTab === t.tab.key" @click="activeTab = t.tab.key" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === t.tab.key ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
+              <button v-for="t in yearPanels" :key="t.tab.key" type="button" data-testid="year-tab" :aria-pressed="activeTab === t.tab.key" @click="activeTab = t.tab.key" :class="`${TAB_BASE} gap-1 sm:gap-2 ${activeTab === t.tab.key ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
                 {{ t.tab.label }}<span class="bg-violet-100 text-violet-700 px-1.5 sm:px-2 py-0.5 rounded-full text-xs">{{ t.group.policies.length }}</span>
                 <div v-if="activeTab === t.tab.key" class="absolute bottom-0 left-0 w-full h-1 bg-violet-600 rounded-t-full"></div>
               </button>
             </template>
-            <button v-if="!FOCUS_ON" @click="activeTab = 'campaign'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'campaign' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
+            <button v-if="!FOCUS_ON" @click="activeTab = 'campaign'" :class="`${TAB_BASE} gap-1.5 sm:gap-2${activeTab === 'campaign' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`">
               <Megaphone :size="18" class="hidden sm:block" /><span class="sm:hidden">承諾</span><span class="hidden sm:inline">承諾</span><span class="hidden sm:inline bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full text-xs ml-1">{{ campaignPledges.length }}</span>
               <div v-if="activeTab === 'campaign'" class="absolute bottom-0 left-0 w-full h-1 bg-violet-600 rounded-t-full"></div>
             </button>
-            <button v-if="!FOCUS_ON" @click="activeTab = 'history'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'history' ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`">
+            <button v-if="!FOCUS_ON" @click="activeTab = 'history'" :class="`${TAB_BASE} gap-1.5 sm:gap-2${activeTab === 'history' ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`">
               <CheckCircle2 :size="18" class="hidden sm:block" /><span class="sm:hidden">政見</span><span class="hidden sm:inline">政見</span><span class="hidden sm:inline bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs ml-1">{{ historicalPolicies.length }}</span>
               <div v-if="activeTab === 'history'" class="absolute bottom-0 left-0 w-full h-1 bg-blue-600 rounded-t-full"></div>
             </button>
-            <button @click="activeTab = 'profile'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'profile' ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`">
+            <button @click="activeTab = 'profile'" :class="`${TAB_BASE} gap-1.5 sm:gap-2${activeTab === 'profile' ? 'text-emerald-600' : 'text-slate-400 hover:text-slate-600'}`">
               <User :size="18" class="hidden sm:block" /><span class="sm:hidden">基本資料</span><span class="hidden sm:inline">基本資料</span>
               <div v-if="activeTab === 'profile'" class="absolute bottom-0 left-0 w-full h-1 bg-emerald-600 rounded-t-full"></div>
             </button>
             <!-- 同選區候選人（2026-09-30 維護者：獨立成第四個分頁）；沒有同選區的人就不出現 -->
-            <button v-if="peers.length > 0" @click="activeTab = 'peers'" :class="`pb-3 sm:pb-4 px-2.5 sm:px-6 font-bold text-base sm:text-lg flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-all relative ${activeTab === 'peers' ? 'text-amber-600' : 'text-slate-400 hover:text-slate-600'}`">
+            <button v-if="peers.length > 0" @click="activeTab = 'peers'" :class="`${TAB_BASE} gap-1.5 sm:gap-2${activeTab === 'peers' ? 'text-amber-600' : 'text-slate-400 hover:text-slate-600'}`">
               <Users :size="18" class="hidden sm:block" /><span class="sm:hidden">候選人</span><span class="hidden sm:inline">同選區候選人</span><span class="hidden sm:inline bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-xs ml-1">{{ peers.length }}</span>
               <div v-if="activeTab === 'peers'" class="absolute bottom-0 left-0 w-full h-1 bg-amber-500 rounded-t-full"></div>
             </button>
