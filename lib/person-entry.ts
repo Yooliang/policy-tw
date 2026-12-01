@@ -1,7 +1,8 @@
 /**
- * 人物頁桌面版左側（最左窄欄高亮、延伸欄、頁首開抽屜的判斷）跟著「從哪裡進來」換組。
+ * 人物頁桌面版左側（最左窄欄高亮、延伸欄、頁首開抽屜的判斷）與頁首麵包屑跟著「從哪裡進來」換組。
  * 入口記在瀏覽紀錄那一筆的 history.state（網址不變），所以重新整理、上一頁、下一頁仍是當時那一組。
- * 這裡只放純函式；寫入瀏覽紀錄在 composables/usePersonEntry.ts。麵包屑不看這裡，只跟年度分頁。
+ * 這裡只放純函式；寫入瀏覽紀錄在 composables/usePersonEntry.ts。
+ * 麵包屑：政見、參與、搜尋組只寫「大選單 › 人名」；選舉組走選舉路徑、跟年度分頁。結構化資料的麵包屑不看這裡。
  */
 import { sectionOfRoute, type DeskSection } from './desk-sections.ts'
 
@@ -22,6 +23,15 @@ export function parsePersonEntry(raw: unknown): PersonEntry | null {
 export interface EntrySource {
   name?: unknown
   path: string
+}
+
+/**
+ * 人物頁的麵包屑中間層要不要換成「大選單」：政見、參與、搜尋回該組；
+ * 選舉（含直接開網址、掛載前）回 null，照原本的選舉路徑。
+ */
+export function entryCrumbSection(section: DeskSection | null): Exclude<PersonEntry, 'election'> | null {
+  const entry = parsePersonEntry(section)
+  return entry === 'election' ? null : entry
 }
 
 /** 個人頁、脈絡關係圖在左欄歸屬表裡沒有位置（它們自己的左欄不改），這裡只認它們是哪一組的入口 */
