@@ -3,7 +3,7 @@
  * 執行：deno test --allow-read lib/person-entry.test.ts
  */
 import { assertEquals } from 'https://deno.land/std@0.224.0/assert/mod.ts'
-import { entryOfSource, inSitePersonPath, opensPersonAtTop, parsePersonEntry, resolvePersonEntry } from './person-entry.ts'
+import { entryCrumbSection, entryOfSource, inSitePersonPath, opensPersonAtTop, parsePersonEntry, resolvePersonEntry } from './person-entry.ts'
 
 const from = (name: string | undefined, path = '/x') => ({ name, path })
 const read = (p: string) => Deno.readTextFileSync(new URL(p, import.meta.url))
@@ -59,11 +59,27 @@ Deno.test('回到頁頂只管原本整頁載入的三頁', () => {
   assertEquals([from('tracking'), from('politician'), from(undefined, '/')].map(opensPersonAtTop), [false, false, false])
 })
 
-Deno.test('接線：路由守衛記入口、左欄掛載後才採用、搜尋視窗明確帶搜尋、麵包屑不看入口', () => {
+Deno.test('麵包屑：政見、參與、搜尋換成大選單；選舉（含直接開網址）照舊', () => {
+  assertEquals((['policy', 'join', 'search'] as const).map(entryCrumbSection), ['policy', 'join', 'search'])
+  assertEquals((['election', 'home', 'about', null] as const).map(entryCrumbSection), [null, null, null, null])
+})
+
+Deno.test('麵包屑中間層連到左側圖示列點該組去的同一頁', () => {
+  const nav = read('../components/Navbar.vue')
+  const rail = read('../components/DeskRail.vue')
+  for (const [label, to] of [['政見', '/tracking'], ['參與', '/stats']]) {
+    assertEquals(nav.includes(`label: '${label}', to: '${to}'`), true, label)
+    assertEquals(rail.includes(`label: '${label}', to: '${to}'`), true, label)
+  }
+  assertEquals(nav.includes("label: '搜尋', to: '/search'"), true)
+  assertEquals(rail.includes('<RouterLink to="/search"'), true)
+})
+
+Deno.test('接線：路由守衛記入口、左欄掛載後才採用、搜尋視窗明確帶搜尋、麵包屑跟左欄同一個組別', () => {
   assertEquals(read('../router/index.ts').includes('recordPersonEntry(to, from)'), true)
   assertEquals(read('../composables/useDeskSection.ts').includes("route.name === 'politician' && mounted.value && personEntry.value"), true)
   assertEquals(read('../components/GlobalSearch.vue').includes("[PERSON_ENTRY_KEY]: 'search'"), true)
-  assertEquals(read('../components/Navbar.vue').includes("route.name === 'politician' ? DEFAULT_PERSON_ENTRY : deskSection.value"), true)
+  assertEquals(read('../components/Navbar.vue').includes("route.name === 'politician' ? entryCrumbSection(deskSection.value) : null"), true)
   assertEquals(read('../components/contributions/TaskBoard.vue').includes(`<RouterLink v-if="targetLink(t)!.person"`), true)
   assertEquals(read('../pages/Contributions.vue').includes('<RouterLink v-if="inSitePersonPath(it.politician_url)"'), true)
   assertEquals(read('../pages/UserProfile.vue').includes('<RouterLink v-if="inSitePersonPath(c.politician_url)"'), true)

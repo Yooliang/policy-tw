@@ -8,10 +8,10 @@ import AppearanceMenu from './AppearanceMenu.vue'
 import { useDeskNav } from '../composables/useDeskNav'
 import { useSupabase } from '../composables/useSupabase'
 import { useDeskSection } from '../composables/useDeskSection'
-import { DEFAULT_PERSON_ENTRY } from '../lib/person-entry'
+import { entryCrumbSection } from '../lib/person-entry'
 import MobileDrawer from './MobileDrawer.vue'
 import { useMobileShell } from '../composables/useMobileShell'
-import { useMobileHeader } from '../composables/useMobileHeader'
+import { useMobileHeader, type PersonCrumb } from '../composables/useMobileHeader'
 import { searchPageTerm } from '../composables/useGlobalSearch'
 
 const isLoginModalOpen = ref(false)
@@ -50,6 +50,18 @@ const pageTitle = computed(() => (route.name === 'tracking' && route.query.view 
 const mounted = ref(false)
 onMounted(() => { mounted.value = true })
 const personOnRoute = computed(() => mounted.value && route.name === 'politician' ? person.value : null)
+// 各區塊的首頁（左側圖示列點該組去的地方），手機與桌面麵包屑共用
+const SECTION_ROOT: Record<string, { label: string; to: string }> = {
+  policy: { label: '政見', to: '/tracking' }, election: { label: '選舉', to: '/elections' }, join: { label: '參與', to: '/stats' },
+  search: { label: '搜尋', to: '/search' }, about: { label: '關於', to: '/vision' },
+}
+const { section: deskSection } = useDeskSection()
+// 人物頁從政見／參與／搜尋進來：麵包屑只寫「大選單 › 人名」；選舉與直接開網址照年度分頁走選舉路徑（lib/person-entry.ts）。
+// deskSection 掛載後才換組，預渲染與第一次 hydrate 這裡是 null
+const personEntryRoot = computed(() => {
+  const entry = route.name === 'politician' ? entryCrumbSection(deskSection.value) : null
+  return entry ? SECTION_ROOT[entry]! : null
+})
 /** 麵包屑太長（超過 14 字）就只留最後兩段 */
 const shownCrumbs = computed(() => {
   const list = mounted.value && isElectionRoute.value ? crumbs.value : null
@@ -58,7 +70,8 @@ const shownCrumbs = computed(() => {
   return total > 14 && list.length > 2 ? list.slice(-2) : list
 })
 /** 人物頁：全部寫出來放得下就全寫；超過 14 字就把鄉鎮省成「…」、縣市換短名，屆別與人名完整 */
-const shownPersonCrumbs = computed(() => {
+const shownPersonCrumbs = computed<PersonCrumb[] | null>(() => {
+  if (personEntryRoot.value && personOnRoute.value) return [personEntryRoot.value, { label: personOnRoute.value.name }]
   const list = mounted.value && route.name === 'politician' ? personCrumbs.value : null
   if (!list || list.length === 0) return null
   if (list.reduce((n, c) => n + c.label.length, 0) <= 14) return list
@@ -75,11 +88,6 @@ watch(isSearchRoute, async (on) => {
 
 // ---- 桌面版細頁首的麵包屑：首頁 › 區塊 › 頁面（選舉頁接定位麵包屑、候選人頁接姓名） ----
 const { openDeskDrawer } = useDeskNav()
-const SECTION_ROOT: Record<string, { label: string; to: string }> = {
-  policy: { label: '政見', to: '/tracking' }, election: { label: '選舉', to: '/elections' }, join: { label: '參與', to: '/stats' },
-  search: { label: '搜尋', to: '/search' }, about: { label: '關於', to: '/vision' },
-}
-const { section: deskSection } = useDeskSection()
 // 選舉頁的細頁首第二段寫具體選舉名稱（「2026 九合一選舉」），連回該場選舉的全台頁 /election/2026（不是選舉一覽）
 const { getElectionBySegment } = useSupabase()
 const electionSegParam = computed(() => { const p = route.params.electionId; return Array.isArray(p) ? p[0] : p })
@@ -88,9 +96,9 @@ const deskHasExt = computed(() => deskSection.value !== null)
 interface DeskCrumb { label: string; to?: string; go?: () => void }
 const deskCrumbs = computed<DeskCrumb[]>(() => {
   const list: DeskCrumb[] = [{ label: '首頁', to: '/' }]
-  // 人物頁的麵包屑只跟年度分頁，不隨從哪裡進來換組（左欄才換，lib/person-entry.ts）
-  const sec = route.name === 'politician' ? DEFAULT_PERSON_ENTRY : deskSection.value
+  const sec = deskSection.value
   if (!sec || sec === 'home') return [{ label: '正見' }]
+  if (personEntryRoot.value) return [...list, personEntryRoot.value, { label: personOnRoute.value?.name ?? '候選人' }]
   // 候選人頁、政見詳情頁：頁面自己算好的路徑（選舉名稱 › 地區 › 人物 › 政見標題）
   if (mounted.value && pageCrumbs.value && (route.name === 'politician' || route.name === 'policy')) {
     return [...list, ...pageCrumbs.value.map(c => ({ label: c.label, to: c.to }))]
