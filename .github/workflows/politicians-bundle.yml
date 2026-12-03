@@ -6,6 +6,8 @@
 # 前端開關：VITE_POLITICIANS_BUNDLE_STATIC=on（GitHub 儲存庫變數，預設關），所以這支 workflow 可以先跑、前端稍後才切。
 #
 # 只用 anon 金鑰讀資料；上傳用 supabase CLI 的管理權杖（與 data-md.yml、CI 的 db push 同一個），不需要新金鑰。
+# storage cp 沒有覆寫旗標，目標已存在就回 409 KeyAlreadyExists（2026-11-30 11:19 UTC 第一次上傳之後每次都失敗，線上檔因此停在那一刻），
+# 所以上傳前先 storage rm 再 cp。刪到上傳完成之間有幾秒空窗，前端讀不到（非 2xx、格式不對、太舊）會退回 RPC（lib/politicians-bundle.ts 的 firstAvailable）。
 # 儲存桶由 migration 20261130215600_bundles_bucket.sql 建立，所以接在 main 的 CI 成功之後也跑一次。
 # 驗證：Actions → 預產人物整包 → Run workflow，跑完打 <專案網址>/storage/v1/object/public/bundles/politicians-with-policies.json 看 generated_at。
 # 回滾：把變數 VITE_POLITICIANS_BUNDLE_STATIC 設成 off（或刪掉）並重新部署；再刪本檔，桶可留著。
@@ -48,10 +50,15 @@ jobs:
         run: |
           set -e
           npx -y supabase@2 link --project-ref "$PROJECT_REF"
+          # storage cp 不覆寫（目標已存在回 409），所以先刪舊檔；目標不存在（第一次、或上一輪刪了卻沒傳成）時 rm 的失敗忽略，
+          # 輸出一律留在 upload.log，之後 cp 若失敗會一併印出。concurrency 已保證同一時間只有一個上傳在跑。
+          npx -y supabase@2 storage rm --experimental --linked --yes \
+              ss:///bundles/politicians-with-policies.json > out/upload.log 2>&1 \
+            || echo "（storage rm 失敗，視為目標不存在，繼續上傳）" >> out/upload.log
           # 瀏覽器與 CDN 快取 5 分鐘（前端網址帶小時戳，跨小時一定換新）
           if ! npx -y supabase@2 storage cp --experimental --linked \
               --cache-control "public, max-age=300" --content-type "application/json" \
-              out/politicians-with-policies.json ss:///bundles/politicians-with-policies.json > out/upload.log 2>&1; then
+              out/politicians-with-policies.json ss:///bundles/politicians-with-policies.json >> out/upload.log 2>&1; then
             cat out/upload.log; exit 1
           fi
           echo "已上傳 $(wc -c < out/politicians-with-policies.json) 位元組"
