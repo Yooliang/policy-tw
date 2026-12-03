@@ -1,7 +1,7 @@
 # #345「資料表：參選」瘦身：盤點與分階段計畫
 
 日期：2026-10-09　狀態：只交盤點與計畫，**沒有改程式**，等主線裁決。
-正式庫唯讀查詢（`SET default_transaction_read_only = on;`）。
+正式庫唯讀查詢（檔案前兩行 `SET default_transaction_read_only = on;` 與 `SET TRANSACTION READ ONLY;`；只寫第一行不會讓同一次送出的查詢唯讀，2026-12-04 實測）。
 
 ## 1. 盤點（正式庫）
 

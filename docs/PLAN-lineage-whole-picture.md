@@ -734,7 +734,7 @@
 
 ## 附錄 A：唯讀查詢（2026-10-19）
 
-全部以 `npx supabase db query --linked -f <檔> -o csv` 跑，檔案第一行 `SET default_transaction_read_only = on;`，沒有寫入。PR 2 範圍的共同底稿（PR 2 合併後以它的資格函式取代）：
+全部以 `npx supabase db query --linked -f <檔> -o csv` 跑，檔案前兩行 `SET default_transaction_read_only = on;` 與 `SET TRANSACTION READ ONLY;`（只寫第一行不會讓同一次送出的查詢唯讀，2026-12-04 實測），沒有寫入。PR 2 範圍的共同底稿（PR 2 合併後以它的資格函式取代）：
 
 ```sql
 WITH scoped AS (

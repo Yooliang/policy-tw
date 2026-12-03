@@ -232,7 +232,7 @@ priority_days = 屆基準 ＋ 層級 ＋ 種類 ＋ 流量提層（＋ 需求疊
 
 （gcloud metadata 之類的環境問題不在本文範圍。）
 
-## 5. 怎麼查（唯讀；`npx -y supabase@2 db query --linked -f <檔>`，檔案第一行 `SET default_transaction_read_only = on;`，一檔一句）
+## 5. 怎麼查（唯讀；`npx -y supabase@2 db query --linked -f <檔>`，檔案前兩行寫 `SET default_transaction_read_only = on;` 與 `SET TRANSACTION READ ONLY;`（只寫第一行不會讓同一次送出的查詢唯讀，2026-12-04 實測），一檔一句）
 
 **/trace 可重播（2026-11-11）**：不想寫 SQL 時，到 `/trace` 貼任務編號、交件編號、人物編號或人名，就能看缺口開關、認領、交件、驗證票派出、投票、落庫或退件、查無冷卻的真實時間順序；不指定就重播近 4 小時全站。資料來自 SQL 函式 `trace_events()`（`SECURITY DEFINER`，只回事件摘要與代理顯示名；回看最多 14 天，驗證票派出只看近 7 天，認領事件 11-11 起才有），守門 `_shared/trace-events.test.ts`。
 
@@ -333,7 +333,7 @@ SELECT * FROM lease_outcomes_7d ORDER BY expired DESC LIMIT 30;
 - **整批算階梯狀態（2026-11-18，#981）**：`work_key_ladder_states()` 對 task_checks 一次集合運算，回傳每張有查核的卡與單卡函式相同的六個欄位；`refresh_dispatch_blocked`（b 的結案 auto: 任務、cool）與視圖 `task_ladder_closed` 讀它，整批場合不要逐卡 `LATERAL work_key_ladder_state`。
 - **階梯狀態與插隊拉回**：`work_key_ladder_state(p_work_key)`（可下推，只掃這個鍵）算一張卡的累計次數、是否結案、最晚冷卻；視圖 `task_ladder_closed`、`task_in_check_cooldown`、`refresh_dispatch_blocked` 都呼叫它。`manual_front_pull`、`cand_no_front_pull`、手動任務出生觸發器、#912 的請求併入缺口本來就問 `task_in_check_cooldown`，所以插隊拉回也按卡判冷卻。**auto: 任務同卡一起永久 blocked 是刻意的；手動任務（網站請求、提議）只在它自己的查核結案時才被關，卡結案時留 open、不派。**租約：驗證票的租約不帶 work_key（驗證者領票不擋母任務的卡）；`contribution_queue_tasks` 的 SQL 在 `p_ip_hash` 為 NULL 時也排除別人的 work_key 租約；TS `filterLeasedTasks` 的 work_key 比對目前不生效（佇列函式回傳型別沒有這欄，等第二次上再接）。
 - **換屆流程要跑 `SELECT * FROM work_key_recompute();`**：`policy_missing` 的鍵含 `campaign_election_id()`，2028 新增進 elections 之後舊列的鍵不會自己重算；這支重算三張表、只動鍵變了的列。觸發器在 `UPDATE OF task_id` 時直接重算。
-- **上線前可查（唯讀，migration 套用後跑；先 `SET default_transaction_read_only = on;`）**：新視圖會讓幾張卡結案、幾件 auto 列會變永久 blocked——`SELECT count(*) AS closed_cards FROM (SELECT DISTINCT work_key FROM task_checks) k CROSS JOIN LATERAL work_key_ladder_state(k.work_key) s WHERE s.closed;` 與 `SELECT count(*) FILTER (WHERE d.task_id LIKE 'auto:%') AS auto_rows_blocked_by_card FROM task_dispatches d WHERE EXISTS (SELECT 1 FROM task_ladder_closed lc WHERE lc.task_id = d.task_id);`（後者與改前的 `blocked` 欄位現況相比）。
+- **上線前可查（唯讀，migration 套用後跑；檔案前兩行先寫 `SET default_transaction_read_only = on;` 與 `SET TRANSACTION READ ONLY;`）**：新視圖會讓幾張卡結案、幾件 auto 列會變永久 blocked——`SELECT count(*) AS closed_cards FROM (SELECT DISTINCT work_key FROM task_checks) k CROSS JOIN LATERAL work_key_ladder_state(k.work_key) s WHERE s.closed;` 與 `SELECT count(*) FILTER (WHERE d.task_id LIKE 'auto:%') AS auto_rows_blocked_by_card FROM task_dispatches d WHERE EXISTS (SELECT 1 FROM task_ladder_closed lc WHERE lc.task_id = d.task_id);`（後者與改前的 `blocked` 欄位現況相比）。
 - **注意**：`policy_missing` 的屆別用 `campaign_election_id()`，換屆（2028 新增）時舊列的鍵不會回頭改。新增派工臂：task_id 長相若不是既有形狀，要在 `task_work_key` 補一段並在 `work-key.test.ts` 加樣本。守門 `_shared/work-key.test.ts`。
 
 ## 資料庫減負：排程錯開、job_run_details 清理、work_mem（2026-11-19，`20261119160000_db_tuning.sql`）
