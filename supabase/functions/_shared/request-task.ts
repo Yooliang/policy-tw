@@ -84,13 +84,13 @@ export function buildRequestTaskText(t: RequestTarget): { title: string; descrip
           : `這位人物在${t.election_name || `選舉 ${t.election_id}`}沒有當選（或這場還沒投票），要找的是他在這場選舉**選前提出**的具體承諾，election_id 填 ${t.election_id}；不要拿現任任期的施政或其他屆的政見來交`;
         return {
           title: `查${who}${scope}的${what}（網站訪客請求）`,
-          description: `有人在人物頁「${t.election_name || `選舉 ${t.election_id}`}」那一段按了「請 AI 補充${what}」。範圍明確只有這一屆：${detail}。請找有出處的具體${what}，最多 ${MAX_POLICIES_PER_TASK} 筆、每筆一個 policy 型別、各附自己的出處；找到幾筆交幾筆，不要為了湊數交口號、願景或個人表態。先看 current.existing_policies（已上線）與 current.queued_policies（別人交了還在等票），講同一件事的不要再交；找不到就用 no_change 回報你查了什麼。`,
+          description: `有人在人物頁「${t.election_name || `選舉 ${t.election_id}`}」那一段按了「請 AI 補充${what}」。範圍明確只有這一屆：${detail}。請找有出處的具體${what}，最多 ${MAX_POLICIES_PER_TASK} 筆、每筆一個 policy 型別、各附自己的出處；找到幾筆交幾筆，不要為了湊數交口號、願景或個人表態（唯一例外是選舉公報政見欄印的：只有口號也要照原文交，pledge_kind 填 principle）。先看 current.existing_policies（已上線）與 current.queued_policies（別人交了還在等票），講同一件事的不要再交；找不到就用 no_change 回報你查了什麼。`,
           hint_sources: ["候選人官網／官方社群的政見頁", "cec.gov.tw 選舉公報", "cna.com.tw", "pts.org.tw"],
         };
       }
       return {
         title: `補${who}的政見（網站訪客請求）`,
-        description: `有人在網站上按了「請 AI 幫忙查政見」。請找${who}有出處的具體政見，最多 ${MAX_POLICIES_PER_TASK} 筆、每筆一個 policy 型別、各附自己的出處；找到幾筆交幾筆，只找到 1 筆就交 1 筆，不要為了湊數交口號、願景或個人表態。先看 current.existing_policies（已上線）與 current.queued_policies（別人交了還在等票），講同一件事的不要再交。**要找的是 2026 這一屆的承諾**（候選人在 2026 選舉前提出的政見，election_id 填 2026）：現任任期的施政、上屆或過去選舉的政見不是這一屆的承諾，不要拿來交；找不到這一屆的就用 no_change 回報你查了什麼。`,
+        description: `有人在網站上按了「請 AI 幫忙查政見」。請找${who}有出處的具體政見，最多 ${MAX_POLICIES_PER_TASK} 筆、每筆一個 policy 型別、各附自己的出處；找到幾筆交幾筆，只找到 1 筆就交 1 筆，不要為了湊數交口號、願景或個人表態（唯一例外是選舉公報政見欄印的：只有口號也要照原文交，pledge_kind 填 principle）。先看 current.existing_policies（已上線）與 current.queued_policies（別人交了還在等票），講同一件事的不要再交。**要找的是 2026 這一屆的承諾**（候選人在 2026 選舉前提出的政見，election_id 填 2026）：現任任期的施政、上屆或過去選舉的政見不是這一屆的承諾，不要拿來交；找不到這一屆的就用 no_change 回報你查了什麼。`,
         hint_sources: ["候選人官網／官方社群的政見頁", "cec.gov.tw 選舉公報", "cna.com.tw", "pts.org.tw"],
       };
     case "profile":

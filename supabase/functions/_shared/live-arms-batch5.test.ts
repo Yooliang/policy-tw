@@ -108,7 +108,9 @@ Deno.test("A4 本支不重寫原函式；之後的遷移改原函式、整表版
   const guarded = [TERM.orig, TERM.full, CAND.orig, "lineage_candidate_scope", "lineage_block_key", "term_policy_village_cap"];
   const names: string[] = [];
   for await (const e of Deno.readDir(MIGRATIONS)) if (e.isFile && e.name.endsWith(".sql")) names.push(e.name);
-  for (const nm of names.sort().filter((x) => x > MIG_NAME)) {
+  // 例外：原臂、整表版、按鍵版三支同改說明文字的那一支（pledge-kind-task-text.test.ts 逐字守三支都是前一版換同樣幾句）
+  const SYNCED_TEXT_ONLY = "20261208010000_term_policy_slogan_task_text.sql";
+  for (const nm of names.sort().filter((x) => x > MIG_NAME && x !== SYNCED_TEXT_ONLY)) {
     const s = await read(nm);
     for (const f of guarded) assert(!s.includes(`CREATE OR REPLACE FUNCTION ${f}(`), `${nm} 改了 ${f}，要連本批的按鍵版、整表版與限量讀取一起改`);
   }
