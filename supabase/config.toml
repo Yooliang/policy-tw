@@ -595,6 +595,6 @@ entrypoint = "./functions/strong-adjudicate/index.ts"
 
 [functions.official-doc-ingest]
 enabled = true
-# 官方文件逐頁文字灌入（沒有排程，policy-ops 上傳端手動呼叫）。閘道不驗 JWT，函式自己驗 service role bearer（恆定時間比對），驗不過一律 401
+# 官方文件逐頁文字灌入（沒有排程，policy-ops 上傳端手動呼叫）。閘道不驗 JWT，函式自己驗：service role bearer（恆定時間比對）或指定 workflow 的 GitHub OIDC token（驗簽章與 claim），驗不過一律 401
 verify_jwt = false
 entrypoint = "./functions/official-doc-ingest/index.ts"
