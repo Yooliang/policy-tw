@@ -9,7 +9,8 @@
  * - 只做一次；回傳的函式可在元件卸載時取消。
  * - 元素是 display:none（例如人物頁沒切到的分頁，v-show）時不會觸發，切到那一頁才載入。
  */
-export type ObserverLike = { observe(el: Element): void; disconnect(): void }
+// 型別用 object 而不是 DOM 的 Element：lib/ 的測試在 deno 跑，沒有 DOM 型別。
+export type ObserverLike = { observe(el: object): void; disconnect(): void }
 export type ObserverFactory = (
   cb: (entries: { isIntersecting: boolean }[]) => void,
   opts: { rootMargin: string },
@@ -21,7 +22,7 @@ function defaultFactory(): ObserverFactory | null {
 }
 
 export function whenVisible(
-  el: Element | null | undefined,
+  el: object | null | undefined,
   run: () => void,
   opts: { rootMargin?: string; factory?: ObserverFactory | null } = {},
 ): () => void {

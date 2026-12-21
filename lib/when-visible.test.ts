@@ -11,7 +11,7 @@ function fakeFactory() {
   return { state, factory };
 }
 
-const el = {} as Element;
+const el = {};
 
 Deno.test("whenVisible：沒有 IntersectionObserver 就立刻做（SSR、舊瀏覽器行為不變）", () => {
   let n = 0;
