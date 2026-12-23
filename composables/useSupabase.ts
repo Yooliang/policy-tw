@@ -1425,6 +1425,27 @@ export function useSupabase() {
     return count || 0
   }
 
+  // 取得特定選舉「當選」的人數（首頁選舉結果區）。口徑與上面的 getElectionPoliticianCount 相同：
+  // 都是 politician_elections 的列數（同一人同一場選舉只有一列，見 20260911000003），而 elected 屬於
+  // RUNNING_CANDIDACY_STATUSES，所以這個數一定 ≤ 參選人數。
+  // 讀不到回 null、不回 0：畫面要顯示「—」，0 會被讀成「沒有人當選」。
+  async function getElectionElectedCount(electionId: number): Promise<number | null> {
+    try {
+      const { count } = await withTimeoutAndRetry(`election elected count ${electionId}`, (signal) =>
+        supabase
+          .from('politician_elections')
+          .select('*', { count: 'exact', head: true })
+          .eq('election_id', electionId)
+          .eq('candidacy_status', 'elected')
+          .abortSignal(signal)
+          .throwOnError())
+      return count ?? null
+    } catch (error) {
+      console.error('Failed to get election elected count:', error)
+      return null
+    }
+  }
+
   // 取得政治人物總數（不載入完整資料）
   async function getTotalPoliticianCount(): Promise<number> {
     const { count, error } = await supabase
@@ -1711,6 +1732,7 @@ export function useSupabase() {
     getElectoralDistrictByTownship,
     getTownshipsByElectoralDistrict,
     getElectionPoliticianCount,
+    getElectionElectedCount,
     getTotalPoliticianCount,
     // 按需載入的三塊重資料：需要的頁面自己在 onMounted 呼叫
     ensureRegionStats,
