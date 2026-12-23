@@ -197,11 +197,19 @@ const notSelf = (l: readonly string[]): string[] => l.filter((u) => !isSelfCitat
  */
 export function reportSourceUrls(j: JobRow, fallback: readonly string[] = []): string[] {
   const checked = notSelf(httpUrls(j.checked_urls));
-  if (checked.length > 0) return checked;
+  if (checked.length > 0) return capReportUrls(checked);
   const corrected = notSelf(httpUrls(j.corrected_fields?.source_urls));
-  if (corrected.length > 0) return corrected;
-  return notSelf(httpUrls(fallback));
+  if (corrected.length > 0) return capReportUrls(corrected);
+  return capReportUrls(notSelf(httpUrls(fallback)));
 }
+
+/**
+ * /report 的 source_urls 最多 10 個（contribution-schema 的 MAX_SOURCE_URLS，測試比對同值）。
+ * 執行者的 checked_urls 最多可到 30 個，超過 10 個整份被 /report 以 400 退回、裁決白做（2026-12-23 一輪 100 件有 18 件因此定案失敗）；
+ * 去重後取前 10 個（執行者依打開順序列，前面的是最先核對的來源）。
+ */
+export const REPORT_MAX_SOURCE_URLS = 10;
+const capReportUrls = (l: readonly string[]): string[] => [...new Set(l)].slice(0, REPORT_MAX_SOURCE_URLS);
 
 /** finalize 送 /report 的 body（1.126.0 協議的 adjudication） */
 /** 寫進 reason 的作業標記：落庫時跟著進原貢獻的 review_notes，/report 回 409 時憑它確認「是這份作業定案的」 */
