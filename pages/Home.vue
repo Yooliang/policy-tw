@@ -18,11 +18,12 @@ import { TAIWAN_COUNTIES, electionRegionPath } from '../lib/election-regions'
 import { DATA_LICENSE_URL, PUBLISHER_LD, SITE_URL, usePageHead } from '../composables/usePageHead'
 import { compareByPolicyDateDesc } from '../lib/policy-date'
 
-const { policies, politicians, elections, stats, getElectionPoliticianCount, getTotalPoliticianCount, getPoliciesByCategory, ensurePolicies, policiesComplete, loadPoliciesByIds, loadPoliticiansByIds } = useSupabase()
+const { policies, politicians, elections, stats, getElectionPoliticianCount, getElectionElectedCount, getTotalPoliticianCount, getPoliciesByCategory, ensurePolicies, policiesComplete, loadPoliciesByIds, loadPoliticiansByIds } = useSupabase()
 
 // 我的關注改走 useCheckpoints（2026-09-17）：登入後會與帳號同步，未登入照舊只存瀏覽器
 const { checkpoints: checkpointIds } = useCheckpoints()
 const politicians2026CountDirect = ref<number | null>(null)
+const elected2026Count = ref<number | null>(null)
 const totalPoliticiansCount = ref<number | null>(null)
 const categoryDataFromDB = ref<{ name: string; count: number }[]>([])
 
@@ -43,6 +44,11 @@ async function loadHomeStats() {
   // 各分類政見數
   if (categoryDataFromDB.value.length === 0) {
     categoryDataFromDB.value = await getPoliciesByCategory()
+  }
+
+  // 2026 當選人數（掛載後才查；讀不到維持 null，畫面顯示「—」）。放最後：它有逾時重試，萬一很慢不會拖住上面兩項
+  if (election && elected2026Count.value === null) {
+    elected2026Count.value = await getElectionElectedCount(election.id)
   }
 }
 
@@ -107,6 +113,10 @@ const politicians2026Count = computed(() => {
   if (fromStats !== undefined) return fromStats
   return politicians.value.filter(p => p.electionIds?.includes(electionId)).length
 })
+// 選舉結果區兩格的顯示：還沒載到或讀取失敗就顯示「—」，不顯示 0。
+// 當選人數讀不到是 null；參選人數的 getElectionPoliticianCount 讀取失敗會回 0，而 2026 不可能沒有參選人，所以 0 也當讀不到。
+const elected2026Text = computed(() => elected2026Count.value === null ? '—' : elected2026Count.value.toLocaleString())
+const candidates2026Text = computed(() => politicians2026Count.value > 0 ? politicians2026Count.value.toLocaleString() : '—')
 // 首頁只放筆數、不放比例（維護者 2026-10-07）：「追蹤中政見」拆成競選承諾與任內政見（任內＝不是競選承諾）兩個數字，
 // 只問 lib/pledge-origin.ts 的 isPledge，筆數直接來自目前載入的政見清單，沒有任何寫死的數字或建置快照
 const pledgeCount = computed(() => summary.value.pledge)
@@ -185,11 +195,11 @@ usePageHead({
           <div class="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
             <div class="text-left md:w-2/3">
               <span class="inline-block bg-amber-500 text-navy-900 px-4 py-1 rounded-full text-sm font-black mb-6 tracking-widest uppercase">Election 2026</span>
-              <h2 class="text-4xl font-black mb-4 leading-tight">2026 九合一選舉專區</h2>
-              <p class="text-blue-100 text-lg leading-relaxed mb-8 font-medium">預見治理藍圖，追蹤每一份競選承諾。我們為您整理全台參選人的政見，讓公民參與更有力量。</p>
+              <h2 class="text-4xl font-black mb-4 leading-tight">2026 九合一選舉結果</h2>
+              <p class="text-blue-100 text-lg leading-relaxed mb-8 font-medium">各縣市當選人，與他們選前提出的承諾。</p>
               <div class="flex flex-wrap gap-4">
                 <RouterLink to="/election/2026" class="px-8 py-4 bg-white text-navy-900 rounded-2xl font-black text-lg shadow-xl hover:bg-amber-400 transition-all flex items-center gap-3">
-                   立即進入專區 <ArrowRight :size="24" />
+                   查看當選名單 <ArrowRight :size="24" />
                 </RouterLink>
               </div>
               <!-- 各縣市頁：首頁 → 縣市頁 → 人物頁 串起來（2026-09-30） -->
@@ -199,12 +209,12 @@ usePageHead({
             </div>
             <div class="md:w-1/3 grid grid-cols-2 gap-4">
               <div class="bg-white/10 p-6 rounded-3xl backdrop-blur-sm border border-white/10 text-center">
-                <p class="text-blue-300 text-[10px] font-bold uppercase mb-2">已收錄人員</p>
-                <p class="text-3xl font-black">{{ politicians2026Count.toLocaleString() }}+</p>
+                <p class="text-blue-300 text-[10px] font-bold uppercase mb-2">當選人</p>
+                <p class="text-3xl font-black">{{ elected2026Text }}</p>
               </div>
               <div class="bg-white/10 p-6 rounded-3xl backdrop-blur-sm border border-white/10 text-center">
-                <p class="text-blue-300 text-[10px] font-bold uppercase mb-2">更新頻率</p>
-                <p class="text-3xl font-black">Daily</p>
+                <p class="text-blue-300 text-[10px] font-bold uppercase mb-2">參選人</p>
+                <p class="text-3xl font-black">{{ candidates2026Text }}</p>
               </div>
             </div>
           </div>
