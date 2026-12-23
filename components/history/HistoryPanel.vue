@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, History, Loader2, AlertCircle, ExternalLink, Undo2 } from 'lucide-vue-next'
 import { fetchHistory, formatDate, type HistoryEntry, type HistoryOrigin, type HistoryTarget, type HistoryWebRequest } from '../../lib/history'
 import HistoryEntryDetail from './HistoryEntryDetail.vue'
@@ -11,6 +11,7 @@ import ScoreBar from '../ScoreBar.vue'
 import { scoreBarFull } from '../../lib/score-bar'
 import AgentInfo from '../AgentInfo.vue'
 import { hostOf } from '../../lib/url'
+import { whenVisible } from '../../lib/when-visible'
 
 /**
  * 查核履歷區塊（政見頁／人物頁／分析頁共用）：預設展開、標題帶筆數；時間軸每筆可個別收合看驗證者與改動。
@@ -85,12 +86,18 @@ function toggleEntry(id: string) {
 // 筆數改用藥丸標籤呈現（2026-09-18），跟同一頁的公民提問一致；標題本身只留字
 const countBadge = computed(() => (total.value !== null && total.value > 0 ? total.value : null))
 
-onMounted(() => { load() })
-watch(() => props.id, () => { entries.value = []; webRequests.value = []; total.value = null; expanded.value = new Set(); load() })
+// 捲到附近才打 history（2026-12-21，Edge Function 呼叫量超過方案額度；理由見 lib/when-visible.ts）。
+// 還沒捲到之前換了 id 不打，等捲到時打最新的 id。
+const panelEl = ref<HTMLElement | null>(null)
+const seen = ref(false)
+let stopWatching: () => void = () => {}
+onMounted(() => { stopWatching = whenVisible(panelEl.value, () => { seen.value = true; load() }) })
+onBeforeUnmount(() => stopWatching())
+watch(() => props.id, () => { entries.value = []; webRequests.value = []; total.value = null; expanded.value = new Set(); if (seen.value) load() })
 </script>
 
 <template>
-  <section :class="['bg-white rounded-xl border border-slate-200 shadow-sm', compact ? 'p-4' : 'p-6']" data-testid="history-panel">
+  <section ref="panelEl" :class="['bg-white rounded-xl border border-slate-200 shadow-sm', compact ? 'p-4' : 'p-6']" data-testid="history-panel">
     <button type="button" class="w-full flex items-center justify-between gap-3 text-left" data-testid="history-toggle" :aria-expanded="open" @click="open = !open">
       <span :class="['font-bold text-navy-900 flex items-center gap-2', compact ? 'text-base' : 'text-xl']">
         <History class="text-slate-400" :size="compact ? 18 : 22" /> {{ title }}
@@ -112,7 +119,7 @@ watch(() => props.id, () => { entries.value = []; webRequests.value = []; total.
     />
 
     <div v-if="open" class="mt-4" data-testid="history-body">
-      <div v-if="loading && entries.length === 0" class="py-6 text-center text-xs text-slate-500"><Loader2 :size="22" class="animate-spin mx-auto mb-1 text-blue-500" />載入中…</div>
+      <div v-if="(loading || !seen) && entries.length === 0" class="py-6 text-center text-xs text-slate-500"><Loader2 :size="22" class="animate-spin mx-auto mb-1 text-blue-500" />載入中…</div>
       <div v-else-if="error" class="py-4 text-center text-xs" data-testid="history-error">
         <AlertCircle :size="22" class="mx-auto mb-1 text-red-500" />
         <p class="text-slate-700">暫時讀不到履歷</p>
