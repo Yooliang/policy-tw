@@ -43,6 +43,11 @@ const MIG_NAME = "20261029080000_quota_settings.sql";
 const MIG = await readMig(MIG_NAME);
 const JP_MIG_NAME = "20261029075900_policy_jp_quota_settings.sql";
 const JP_MIG = await readMig(JP_MIG_NAME);
+// 網段兩個上限 2026-12-23 放寬（提交 2000→10000、驗證 5000→20000）；表的 CHECK 以這支為準
+const BOUNDS_MIG_NAME = "20261208020000_quota_ip_bounds_raise.sql";
+const BOUNDS_MIG = await readMig(BOUNDS_MIG_NAME);
+const TEN_X_MIG_NAME = "20261208020100_quota_ip_10x.sql";
+const TEN_X_MIG = await readMig(TEN_X_MIG_NAME);
 const Q1 = await readMig("20261029060000_console_quota_now.sql");
 const Q2 = await readMig("20261029070000_console_quota_now_split.sql");
 
@@ -64,6 +69,7 @@ async function db(): Promise<PGlite> {
   await d.exec(Q2);
   await d.exec(JP_MIG);
   await d.exec(MIG);
+  await d.exec(BOUNDS_MIG);
   await d.exec(`GRANT SELECT ON quota_settings TO anon, authenticated`);
   return d;
 }
@@ -105,7 +111,7 @@ Deno.test(`1. 初值＝handler 常數（正見、日本站各一列）；CHECK �
       await d.exec(`UPDATE ${tbl} SET ${c} = ${c === "per_ip_submit" ? 80 : c === "per_ip_verify" ? 200 : c === "per_ditrust_submit" ? 500 : 1000} WHERE site = '${site}'`);
     }
   }
-  assertEquals(QUOTA_BOUNDS, { per_ip_submit: [10, 2000], per_ip_verify: [10, 5000], per_ditrust_submit: [10, 5000], per_ditrust_verify: [10, 10000] });
+  assertEquals(QUOTA_BOUNDS, { per_ip_submit: [10, 10000], per_ip_verify: [10, 20000], per_ditrust_submit: [10, 5000], per_ditrust_verify: [10, 10000] });
   await assertRejects(() => d.exec(`INSERT INTO quota_settings (site) VALUES ('xx')`), Error, "check");
   await assertRejects(() => d.exec(`INSERT INTO quota_settings (site) VALUES ('jp')`), Error, "check", "public 不放日本站");
   await assertRejects(() => d.exec(`INSERT INTO policy_jp.quota_settings (site) VALUES ('tw')`), Error, "check", "policy_jp 不放正見");
@@ -161,7 +167,7 @@ Deno.test("2b. 寫入 RPC：理由必填、site 與 NULL、CHECK 上下限都擋
   await assertRejects(() => save(d, "xx", ok, "理由"), Error, "site 只能是 tw 或 jp");
   await assertRejects(() => save(d, "tw", [null, 170, 470, 970], "理由"), Error, "四個額度都要給");
   await assertRejects(() => save(d, "tw", [9, 170, 470, 970], "理由"), Error, "check");
-  await assertRejects(() => save(d, "tw", [70, 5001, 470, 970], "理由"), Error, "check");
+  await assertRejects(() => save(d, "tw", [70, 20001, 470, 970], "理由"), Error, "check");
   await assertRejects(() => save(d, "tw", [70, 170, 5001, 970], "理由"), Error, "check");
   await assertRejects(() => save(d, "tw", [70, 170, 470, 10001], "理由"), Error, "check");
   // 失敗的都沒寫進去
@@ -237,7 +243,7 @@ Deno.test("5. loadQuotaLimits：讀表生效、壞值逐欄退回常數、缺表
   // 壞值：非整數、超界、字串、NULL——只有壞的那一欄退回常數
   resetQuotaCache();
   assertEquals(
-    await loadQuotaLimits(fakeClient(() => row({ per_ip_submit: 40.5, per_ip_verify: 5001, per_ditrust_submit: "300", per_ditrust_verify: null })), "tw", DEF, 1000),
+    await loadQuotaLimits(fakeClient(() => row({ per_ip_submit: 40.5, per_ip_verify: 20001, per_ditrust_submit: "300", per_ditrust_verify: null })), "tw", DEF, 1000),
     DEF,
   );
   resetQuotaCache();
@@ -255,8 +261,8 @@ Deno.test("5. loadQuotaLimits：讀表生效、壞值逐欄退回常數、缺表
     resetQuotaCache();
     assertEquals(await loadQuotaLimits(c, "tw", DEF, 1000), DEF, name);
   }
-  assert(isValidQuotaValue("per_ip_submit", 10) && isValidQuotaValue("per_ip_submit", 2000));
-  assert(!isValidQuotaValue("per_ip_submit", 2001) && !isValidQuotaValue("per_ip_submit", NaN));
+  assert(isValidQuotaValue("per_ip_submit", 10) && isValidQuotaValue("per_ip_submit", 10000));
+  assert(!isValidQuotaValue("per_ip_submit", 10001) && !isValidQuotaValue("per_ip_submit", NaN));
 });
 
 Deno.test("5b. 快取 60 秒、站別各一份、日本站讀自己的 jp 列（不用 .schema）", async () => {
@@ -337,4 +343,32 @@ Deno.test("8. 接線：入口與 handler 都讀 quota_settings 並把值傳進 *
   assertStringIncludes(jnext, 'loadQuotaLimits(supabase, "jp", QUOTA_DEFAULTS)');
   assertStringIncludes(jnext, "submitQuotaFor(actor, ipHash, quotaLimits)");
   assertStringIncludes(jnext, "verifyQuotaFor(actor, ipHash, quotaLimits)");
+});
+
+Deno.test(`9. ${TEN_X_MIG_NAME}：正見網段額度 800／1500 → 8000／15000，只動 tw 的兩個網段欄位、記履歷；日本站與 DiTrust 額度不動`, async () => {
+  const d = await db();
+  // 先設成正式庫當時的值（維護者 11-16 在主控台改的正見、日本站網段額度）
+  await d.exec(`UPDATE quota_settings SET per_ip_submit = 800, per_ip_verify = 1500 WHERE site = 'tw'`);
+  await d.exec(`UPDATE policy_jp.quota_settings SET per_ip_submit = 300, per_ip_verify = 1000 WHERE site = 'jp'`);
+  const histBefore = (await d.query(`SELECT 1 FROM edit_history`)).rows.length;
+
+  await d.exec(TEN_X_MIG);
+
+  const tw = (await d.query<Row>(`SELECT * FROM quota_settings WHERE site = 'tw'`)).rows[0];
+  assertEquals([tw.per_ip_submit, tw.per_ip_verify, tw.per_ditrust_submit, tw.per_ditrust_verify, tw.updated_by], [8000, 15000, 500, 1000, "migration:20261208020100"]);
+  const jp = (await d.query<Row>(`SELECT * FROM policy_jp.quota_settings WHERE site = 'jp'`)).rows[0];
+  assertEquals([jp.per_ip_submit, jp.per_ip_verify, jp.per_ditrust_submit, jp.per_ditrust_verify], [300, 1000, 500, 1000], "日本站不動");
+
+  // 新值在放寬後的上限之內（程式端也認得），而且履歷有「為什麼」
+  assert(isValidQuotaValue("per_ip_submit", tw.per_ip_submit) && isValidQuotaValue("per_ip_verify", tw.per_ip_verify));
+  const reasons = (await d.query<{ new_value: string }>(`SELECT new_value::text AS new_value FROM edit_history WHERE field = 'reason'`)).rows;
+  assertEquals(reasons.length, 1);
+  assertStringIncludes(reasons[0].new_value, "10 倍");
+  assert((await d.query(`SELECT 1 FROM edit_history`)).rows.length > histBefore, "整列改前改後由觸發器記進履歷");
+
+  // 主控台寫入 RPC 在新上限內可用、超過新上限仍被擋
+  const saved = await save(d, "tw", [10000, 20000, 500, 1000], "邊界");
+  assertEquals([saved.per_ip_submit, saved.per_ip_verify], [10000, 20000]);
+  await assertRejects(() => save(d, "tw", [10001, 15000, 500, 1000], "理由"), Error, "check");
+  await assertRejects(() => save(d, "tw", [8000, 20001, 500, 1000], "理由"), Error, "check");
 });

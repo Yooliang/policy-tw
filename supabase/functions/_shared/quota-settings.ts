@@ -15,10 +15,10 @@ export interface QuotaLimits {
   per_ditrust_verify: number;
 }
 
-/** 與 migration 的 CHECK 上下限相同（測試比對） */
+/** 與 migration 的 CHECK 上下限相同（測試比對）。網段兩個上限 2026-12-23 放寬（20261208020000）：提交 2000→10000、驗證 5000→20000 */
 export const QUOTA_BOUNDS: Record<keyof QuotaLimits, readonly [number, number]> = {
-  per_ip_submit: [10, 2000],
-  per_ip_verify: [10, 5000],
+  per_ip_submit: [10, 10000],
+  per_ip_verify: [10, 20000],
   per_ditrust_submit: [10, 5000],
   per_ditrust_verify: [10, 10000],
 };
