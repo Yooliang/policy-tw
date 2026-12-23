@@ -16,12 +16,12 @@ export interface RpcResult {
 export type RpcClient = (fn: string, args: Record<string, unknown>) => Promise<RpcResult>;
 
 /**
- * 額度設定四個數字的欄位與上下限（#769；照 migration 20261029080000_quota_settings.sql 的 CHECK）。
+ * 額度設定四個數字的欄位與上下限（#769；照 migration 20261029080000_quota_settings.sql 的 CHECK，網段兩個上限 2026-12-23 由 20261208020000 放寬）。
  * 前端 src/lib/quota.ts 有一份同樣的表，改這裡要一起改。
  */
 export const QUOTA_FIELDS = [
-  { key: "per_ip_submit", min: 10, max: 2000 },
-  { key: "per_ip_verify", min: 10, max: 5000 },
+  { key: "per_ip_submit", min: 10, max: 10000 },
+  { key: "per_ip_verify", min: 10, max: 20000 },
   { key: "per_ditrust_submit", min: 10, max: 5000 },
   { key: "per_ditrust_verify", min: 10, max: 10000 },
 ] as const;
