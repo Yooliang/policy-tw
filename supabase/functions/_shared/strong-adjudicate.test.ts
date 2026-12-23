@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { jobMarker, buildReportBody, CAUSE_CATEGORIES, handleStrongAdjudicate, type JobRow, type JobStatus, type Repo, type StrongAdjudicateDeps, toListItem } from "./strong-adjudicate.ts";
+import { jobMarker, buildReportBody, CAUSE_CATEGORIES, handleStrongAdjudicate, REPORT_MAX_SOURCE_URLS, type JobRow, type JobStatus, type Repo, type StrongAdjudicateDeps, toListItem } from "./strong-adjudicate.ts";
 import { correctedSourceUrls } from "./strong-lane.ts";
+import { MAX_SOURCE_URLS } from "./contribution-schema.ts";
 import type { VerifyResult } from "./firebase-id-token.ts";
 
 const OWNER = "owner@example.com";
@@ -405,6 +406,21 @@ Deno.test("自我引用剔除：checked_urls 裡的正見網址不送 /report；
   await handleStrongAdjudicate(complete(s3.rows[0].id, { checked_urls: [SELF] }), s3.deps);
   sent = reportBodies(s3)[0];
   assertEquals(sent.source_urls, ["https://orig.example.com/p.pdf"]); // 原貢獻來源也剔除自家網址
+});
+
+Deno.test("送 /report 的來源網址最多 10 個（超過整份被 400 退回）：去重後取前 10 個，數字與 /report 的上限同值", () => {
+  assertEquals(REPORT_MAX_SOURCE_URLS, MAX_SOURCE_URLS);
+  const many = Array.from({ length: 15 }, (_, i) => `https://example.com/p${i}`);
+  const j = { contribution_id: "c1", verdict: "uphold", reasoning: "r".repeat(30), model: "m", checked_urls: [many[0], ...many], corrected_fields: null } as unknown as JobRow;
+  const body = buildReportBody(j) as { source_urls: string[]; payload: { checked_urls: string[] } };
+  assertEquals(body.source_urls, many.slice(0, 10));
+  assertEquals(body.payload.checked_urls, many.slice(0, 10));
+  // 沒有 checked_urls、改用 corrected_fields.source_urls 或原貢獻來源時同樣套上限
+  const j2 = { ...j, checked_urls: [], verdict: "uphold_with_correction", corrected_fields: { source_urls: many } } as unknown as JobRow;
+  assertEquals((buildReportBody(j2) as { source_urls: string[] }).source_urls.length, 10);
+  assertEquals((buildReportBody({ ...j, checked_urls: [] } as unknown as JobRow, many) as { source_urls: string[] }).source_urls.length, 10);
+  // 10 個以內不動
+  assertEquals((buildReportBody({ ...j, checked_urls: many.slice(0, 4) } as unknown as JobRow) as { source_urls: string[] }).source_urls, many.slice(0, 4));
 });
 
 Deno.test("buildReportBody：全被剔光時用備用來源；沒有任何可用來源才是空（交給 /report 講原因）", () => {
