@@ -353,7 +353,9 @@ Deno.test("E1 事件逐步：新增人物、改欄位、加刪政見、加刪出
 Deno.test("F1 日期翻轉：投票日前後補三支整臂事件；離選舉很遠什麼都不補", async () => {
   const db = await migratedDb();
   await db.exec("SELECT dispatch_gap_drain(1000)");
-  await db.exec("UPDATE elections SET election_date = '2035-01-01' WHERE id IN (2022, 2026) ");
+  // 全部選舉都推到很遠：日期翻轉的窗口是 [假時鐘, 真今天+1]，只推 2022、2026 兩場的話，
+  // 別的選舉（補選、重行選舉等）日期一旦落進這個窗口（真今天一天天往後走）就會讓「什麼都不補」變成補了 1 筆，測試隨日期自己變紅。
+  await db.exec("UPDATE elections SET election_date = '2035-01-01'");
   await db.exec("DELETE FROM dispatch_gap_events");
   assertEquals(await n(db, "SELECT dispatch_gap_date_flip_roster() AS v"), 0);
   assertEquals(await n(db, "SELECT count(*) AS v FROM dispatch_gap_events"), 0);
